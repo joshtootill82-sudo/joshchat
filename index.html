@@ -90,6 +90,7 @@ label {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow: hidden;
 }
 
 .topbar {
@@ -121,19 +122,64 @@ label {
 
 .search input { margin: 0; }
 
+.section-label {
+  padding: 12px 15px 7px;
+  color: #667781;
+  font-size: 12px;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+#conversationList {
+  overflow-y: auto;
+  max-height: 42%;
+  flex-shrink: 0;
+  border-bottom: 1px solid #eee;
+}
+
 #results {
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
 }
 
 .person {
-  padding: 15px;
+  padding: 13px 15px;
   border-bottom: 1px solid #eee;
   cursor: pointer;
+  overflow: hidden;
 }
 
 .person:hover { background: #f0f2f5; }
+
 .person strong { color: #128c7e; }
+
+.conversation-person {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.conversation-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  align-items: center;
+}
+
+.conversation-preview {
+  color: #667781;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-time {
+  color: #667781;
+  font-size: 10px;
+  flex-shrink: 0;
+}
 
 .chat {
   display: flex;
@@ -225,6 +271,8 @@ label {
   .person { padding: 12px 7px; font-size: 12px; }
   .search { padding: 6px; }
   .search input { font-size: 11px; padding: 9px 5px; }
+  .section-label { padding: 9px 7px 5px; font-size: 10px; }
+  .conversation-preview { font-size: 10px; }
 }
 </style>
 </head>
@@ -295,6 +343,12 @@ label {
         oninput="searchUsers()">
     </div>
 
+    <div class="section-label">Recent conversations</div>
+    <div id="conversationList">
+      <div class="person">Loading conversations...</div>
+    </div>
+
+    <div class="section-label">Search results</div>
     <div id="results">
       <div class="person">Search for someone to chat with!</div>
     </div>
@@ -304,7 +358,7 @@ label {
     <div id="welcome">
       <div>
         <h1>Welcome to JoshChat!</h1>
-        <p>Search for a username to start a conversation.</p>
+        <p>Choose a conversation or search for someone.</p>
       </div>
     </div>
 
@@ -469,6 +523,200 @@ async function enterApp() {
 
   document.getElementById("results").textContent =
     "Search for a username to chat!";
+
+  await loadConversations();
+}
+
+async function loadConversations() {
+  if (!currentUser) return;
+
+  const list = document.getElementById("conversationList");
+  list.textContent = "Loading conversations...";
+
+  // Get the conversations this user belongs to.
+  const { data: memberships, error: memberError } = await db
+    .from("conversation_members")
+    .select("conversation_id")
+    .eq("user_id", currentUser.id);
+
+  if (memberError) {
+    list.textContent = "Could not load conversations.";
+    console.error("Membership loading error:", memberError);
+    return;
+  }
+
+  const ids = [...new Set(
+    (memberships || []).map(m => m.conversation_id)
+  )];
+
+  if (!ids.length) {
+    list.textContent = "No conversations yet.";
+    return;
+  }
+
+  // Get private conversations.
+  const { data: conversations, error: chatError } = await db
+    .from("conversations")
+    .select("id, title, is_group, created_at")
+    .in("id", ids)
+    .eq("is_group", false);
+
+  if (chatError) {
+    list.textContent = "Could not load conversations.";
+    console.error("Conversation loading error:", chatError);
+    return;
+  }
+
+  if (!conversations || !conversations.length) {
+    list.textContent = "No conversations yet.";
+    return;
+  }
+
+  const conversationIds = conversations.map(c => c.id);
+
+  // Find the other person in each conversation.
+  const { data: otherMembers, error: otherError } = await db
+    .from("conversation_members")
+    .select("conversation_id, user_id")
+    .in("conversation_id", conversationIds)
+    .neq("user_id", currentUser.id);
+
+  if (otherError) {
+    list.textContent = "Could not load conversation members.";
+    console.error("Other member error:", otherError);
+    return;
+  }
+
+  const otherIds = [...new Set(
+    (otherMembers || []).map(m => m.user_id)
+  )];
+
+  let profiles = [];
+
+  if (otherIds.length) {
+    const { data, error } = await db
+      .from("profiles")
+      .select("id, username, display_name")
+      .in("id", otherIds);
+
+    if (error) {
+      list.textContent = "Could not load user profiles.";
+      console.error("Profile loading error:", error);
+      return;
+    }
+
+    profiles = data || [];
+  }
+
+  // Get recent messages from all these conversations.
+  const { data: messages, error: messageError } = await db
+    .from("messages")
+    .select("id, conversation_id, sender_id, content, created_at")
+    .in("conversation_id", conversationIds)
+    .order("created_at", { ascending: false })
+    .limit(500);
+
+  if (messageError) {
+    list.textContent = "Could not load recent messages.";
+    console.error("Recent message error:", messageError);
+    return;
+  }
+
+  // Keep the newest message for each conversation.
+  const latestMessages = {};
+
+  (messages || []).forEach(message => {
+    if (!latestMessages[message.conversation_id]) {
+      latestMessages[message.conversation_id] = message;
+    }
+  });
+
+  const items = conversations.map(conversation => {
+    const member = otherMembers.find(
+      m => m.conversation_id === conversation.id
+    );
+
+    const profile = member
+      ? profiles.find(p => p.id === member.user_id)
+      : null;
+
+    return {
+      conversation,
+      profile,
+      latest: latestMessages[conversation.id] || null
+    };
+  }).filter(item => item.profile);
+
+  // Sort by latest message, newest first.
+  items.sort((a, b) => {
+    const dateA = a.latest
+      ? new Date(a.latest.created_at).getTime()
+      : new Date(a.conversation.created_at).getTime();
+
+    const dateB = b.latest
+      ? new Date(b.latest.created_at).getTime()
+      : new Date(b.conversation.created_at).getTime();
+
+    return dateB - dateA;
+  });
+
+  list.replaceChildren();
+
+  if (!items.length) {
+    list.textContent = "No conversations yet.";
+    return;
+  }
+
+  items.forEach(item => {
+    const person = item.profile;
+    const latest = item.latest;
+
+    const row = document.createElement("div");
+    row.className = "person conversation-person";
+
+    const top = document.createElement("div");
+    top.className = "conversation-top";
+
+    const name = document.createElement("strong");
+    name.textContent =
+      person.display_name || person.username;
+
+    const time = document.createElement("span");
+    time.className = "conversation-time";
+
+    if (latest) {
+      time.textContent = new Date(
+        latest.created_at
+      ).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+    }
+
+    top.append(name, time);
+
+    const username = document.createElement("div");
+    username.style.fontSize = "11px";
+    username.style.color = "#667781";
+    username.textContent = "@" + person.username;
+
+    const preview = document.createElement("div");
+    preview.className = "conversation-preview";
+
+    if (latest) {
+      preview.textContent =
+        (latest.sender_id === currentUser.id ? "You: " : "") +
+        latest.content;
+    } else {
+      preview.textContent = "No messages yet";
+    }
+
+    row.append(top, username, preview);
+
+    row.onclick = () => openChat(person);
+
+    list.appendChild(row);
+  });
 }
 
 async function searchUsers() {
@@ -549,7 +797,6 @@ async function openChat(otherUser) {
 
     currentChatUser = otherUser;
 
-    // IMPORTANT: This calls the SQL function, not a direct INSERT.
     const { data: conversationId, error } = await db.rpc(
       "create_private_conversation",
       {
@@ -579,6 +826,7 @@ async function openChat(otherUser) {
 
     await loadMessages();
     subscribeToMessages();
+    await loadConversations();
 
   } catch (error) {
     console.error("Unexpected chat error:", error);
@@ -589,10 +837,12 @@ async function openChat(otherUser) {
 }
 
 async function loadMessages() {
+  const chatBeingLoaded = currentChat;
+
   const { data, error } = await db
     .from("messages")
     .select("id, sender_id, content, created_at")
-    .eq("conversation_id", currentChat)
+    .eq("conversation_id", chatBeingLoaded)
     .order("created_at", { ascending: true })
     .limit(100);
 
@@ -600,6 +850,9 @@ async function loadMessages() {
     alert("Could not load messages: " + error.message);
     return;
   }
+
+  // Ignore results if the user opened another chat while loading.
+  if (currentChat !== chatBeingLoaded) return;
 
   const area = document.getElementById("messages");
   area.replaceChildren();
@@ -658,6 +911,7 @@ function subscribeToMessages() {
       payload => {
         if (currentChat === subscribedChat) {
           addMessage(payload.new);
+          loadConversations();
         }
       }
     )
@@ -699,6 +953,7 @@ async function sendMessage(event) {
     }
 
     input.value = "";
+    await loadConversations();
 
   } finally {
     input.disabled = false;
