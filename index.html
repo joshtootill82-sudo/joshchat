@@ -8,380 +8,400 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <style>
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: 0;
   font-family: Arial, sans-serif;
-  background: #e9edef;
-  color: #111b21;
-}
-
-button, input { font: inherit; }
-button { cursor: pointer; border: none; }
-
-#auth {
-  max-width: 420px;
-  margin: 65px auto;
-  padding: 30px;
-  background: white;
-  border-radius: 15px;
-  box-shadow: 0 5px 25px #0001;
-}
-
-.logo {
-  text-align: center;
-  color: #128c7e;
-  font-size: 34px;
-  font-weight: bold;
-  margin-bottom: 8px;
-}
-
-.subtitle {
-  text-align: center;
-  color: #667781;
-  margin-bottom: 25px;
-}
-
-input {
-  width: 100%;
-  padding: 13px;
-  margin: 7px 0 15px;
-  border: 1px solid #d4dadd;
-  border-radius: 8px;
-  outline-color: #128c7e;
-}
-
-label {
-  font-size: 13px;
-  font-weight: bold;
-}
-
-.primary {
-  width: 100%;
-  padding: 13px;
-  background: #128c7e;
+  background: #111b21;
   color: white;
+}
+
+button, input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+#authScreen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.authBox {
+  width: 100%;
+  max-width: 380px;
+  background: #202c33;
+  padding: 30px;
+  border-radius: 15px;
+}
+
+h1 {
+  text-align: center;
+  color: #a78bfa;
+}
+
+.authBox input,
+.searchBox,
+.messageInput {
+  width: 100%;
+  padding: 13px;
+  border: none;
+  outline: none;
   border-radius: 8px;
+  background: #2a3942;
+  color: white;
+  margin: 7px 0;
+}
+
+.primaryButton {
+  width: 100%;
+  padding: 13px;
+  border: none;
+  border-radius: 8px;
+  background: #8b5cf6;
+  color: white;
+  margin-top: 10px;
   font-weight: bold;
 }
 
-.primary:hover { background: #075e54; }
+.primaryButton:hover {
+  background: #7c3aed;
+}
 
-.switch {
+.switchAuth {
   text-align: center;
-  margin-top: 20px;
-  color: #128c7e;
+  color: #c4b5fd;
   cursor: pointer;
+  margin-top: 18px;
 }
 
 #app {
   display: none;
   height: 100vh;
-  max-width: 1200px;
+  max-width: 1500px;
   margin: auto;
-  background: white;
-  grid-template-columns: 340px 1fr;
-  overflow: hidden;
+  background: #202c33;
 }
 
 .sidebar {
-  border-right: 1px solid #ddd;
+  width: 340px;
+  min-width: 280px;
+  background: #111b21;
+  border-right: 1px solid #34434b;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
 }
 
-.topbar {
-  background: #f0f2f5;
+.sidebarHeader {
   padding: 18px;
+  background: #202c33;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.topbar h2 {
-  color: #128c7e;
+.sidebarHeader h2 {
   margin: 0;
+  color: #c4b5fd;
 }
 
-.profile {
-  padding: 13px 18px;
-  background: #f8f9fa;
-  font-size: 14px;
+.smallButton {
+  border: none;
+  border-radius: 7px;
+  padding: 8px 11px;
+  color: white;
+  background: #374750;
 }
 
-.profile button {
-  padding: 6px 12px;
-  border-radius: 5px;
-  background: #e4e6e8;
-}
-
-.search {
-  padding: 12px;
-  border-bottom: 1px solid #eee;
-}
-
-.search input { margin: 0; }
-
-.section-label {
-  padding: 12px 15px 7px;
-  color: #667781;
-  font-size: 12px;
-  font-weight: bold;
-  text-transform: uppercase;
+.smallButton:hover {
+  background: #4a5d67;
 }
 
 #conversationList {
   overflow-y: auto;
-  max-height: 42%;
-  flex-shrink: 0;
-  border-bottom: 1px solid #eee;
-}
-
-#results {
-  overflow-y: auto;
   flex: 1;
-  min-height: 0;
 }
 
-.person {
-  padding: 13px 15px;
-  border-bottom: 1px solid #eee;
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.person:hover { background: #f0f2f5; }
-
-.person strong { color: #128c7e; }
-
-.conversation-person {
+.contact {
+  padding: 15px;
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.conversation-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 5px;
+  gap: 12px;
   align-items: center;
+  border-bottom: 1px solid #26343b;
+  cursor: pointer;
 }
 
-.conversation-preview {
-  color: #667781;
-  font-size: 12px;
+.contact:hover {
+  background: #202c33;
+}
+
+.contact.active {
+  background: #26343b;
+}
+
+.avatar {
+  width: 45px;
+  height: 45px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #7c3aed;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: bold;
+}
+
+.contactInfo {
+  min-width: 0;
+  flex: 1;
+}
+
+.contactName {
+  font-weight: bold;
+  margin-bottom: 5px;
+}
+
+.contactPreview {
+  color: #aebac1;
+  font-size: 13px;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.conversation-time {
-  color: #667781;
-  font-size: 10px;
-  flex-shrink: 0;
+.contactTime {
+  font-size: 11px;
+  color: #8696a0;
 }
 
-.chat {
+.mainChat {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  background: #efeae2;
+  background: #0b141a;
 }
 
-.chatheader {
-  padding: 16px;
-  background: #f0f2f5;
-  font-weight: bold;
+.chatHeader {
+  padding: 15px;
+  background: #202c33;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 70px;
+}
+
+.chatHeader h3 {
+  margin: 0;
 }
 
 #messages {
   flex: 1;
-  padding: 20px;
   overflow-y: auto;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.bubble {
+.message {
   max-width: 75%;
-  padding: 11px 14px;
+  padding: 10px 13px;
   border-radius: 10px;
-  background: white;
+  background: #202c33;
   align-self: flex-start;
   overflow-wrap: anywhere;
-  box-shadow: 0 1px 2px #0001;
 }
 
-.bubble.mine {
+.message.mine {
+  background: #633bb4;
   align-self: flex-end;
-  background: #d9fdd3;
 }
 
-.timestamp {
-  display: block;
-  color: #667781;
+.messageTime {
   font-size: 10px;
-  margin-top: 5px;
+  color: #c5c5c5;
   text-align: right;
+  margin-top: 5px;
 }
 
-.composer {
-  padding: 12px;
-  background: #f0f2f5;
+.sendArea {
   display: flex;
-  gap: 8px;
+  gap: 10px;
+  padding: 12px;
+  background: #202c33;
 }
 
-.composer input {
+.messageInput {
+  flex: 1;
   margin: 0;
-  border-radius: 25px;
 }
 
-.composer button {
-  background: #128c7e;
+.sendButton {
+  border: none;
+  border-radius: 8px;
+  padding: 0 20px;
+  background: #8b5cf6;
   color: white;
-  border-radius: 50%;
-  width: 48px;
-  flex-shrink: 0;
+  font-weight: bold;
 }
 
-#welcome {
+.sendButton:hover {
+  background: #7c3aed;
+}
+
+.welcome {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
+  color: #aebac1;
   padding: 20px;
-  color: #667781;
 }
 
-#status {
-  font-size: 13px;
-  margin-top: 12px;
-  color: #c0392b;
+#searchResults {
+  max-height: 200px;
+  overflow-y: auto;
 }
 
-@media(max-width:650px) {
-  #auth { margin: 20px; }
-  #app { grid-template-columns: 125px 1fr; }
-  .topbar { padding: 12px 7px; }
-  .topbar h2 { font-size: 17px; }
-  .profile { padding: 10px 7px; font-size: 11px; }
-  .person { padding: 12px 7px; font-size: 12px; }
-  .search { padding: 6px; }
-  .search input { font-size: 11px; padding: 9px 5px; }
-  .section-label { padding: 9px 7px 5px; font-size: 10px; }
-  .conversation-preview { font-size: 10px; }
+.searchResult {
+  padding: 12px;
+  cursor: pointer;
+  border-bottom: 1px solid #34434b;
+}
+
+.searchResult:hover {
+  background: #26343b;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@media (max-width: 650px) {
+  #app {
+    height: 100dvh;
+  }
+
+  .sidebar {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .mainChat {
+    display: none;
+  }
+
+  #app.chatOpen .sidebar {
+    display: none;
+  }
+
+  #app.chatOpen .mainChat {
+    display: flex;
+  }
+
+  .backButton {
+    display: block !important;
+  }
 }
 </style>
 </head>
 
 <body>
 
-<div id="auth">
-  <div class="logo">💬 JoshChat</div>
-  <div class="subtitle">Your conversations, all in one place.</div>
+<div id="authScreen">
+  <div class="authBox">
+    <h1>JoshChat</h1>
 
-  <div id="registerForm">
-    <h2>Create account</h2>
-
-    <label>Username</label>
-    <input id="regUsername" placeholder="e.g. josh123" maxlength="20">
-
-    <label>Display name</label>
-    <input id="regDisplay" placeholder="Your name" maxlength="40">
-
-    <label>Email (private)</label>
-    <input id="regEmail" type="email" placeholder="you@example.com">
-
-    <label>Password</label>
-    <input id="regPassword" type="password" placeholder="At least 8 characters">
-
-    <button class="primary" onclick="register()">Create account</button>
-
-    <div class="switch" onclick="showLogin()">
-      Already registered? Log in
+    <div id="loginForm">
+      <h3>Welcome back</h3>
+      <input id="loginEmail" type="email" placeholder="Email">
+      <input id="loginPassword" type="password" placeholder="Password">
+      <button class="primaryButton" onclick="login()">Log in</button>
+      <p class="switchAuth" onclick="showRegister()">Create an account</p>
     </div>
-  </div>
 
-  <div id="loginForm" style="display:none">
-    <h2>Welcome back!</h2>
-
-    <label>Email</label>
-    <input id="loginEmail" type="email" placeholder="Your email">
-
-    <label>Password</label>
-    <input id="loginPassword" type="password" placeholder="Your password">
-
-    <button class="primary" onclick="login()">Log in</button>
-
-    <div class="switch" onclick="showRegister()">
-      Need an account? Register
+    <div id="registerForm" class="hidden">
+      <h3>Create your account</h3>
+      <input id="registerUsername" placeholder="Username">
+      <input id="registerDisplayName" placeholder="Display name">
+      <input id="registerEmail" type="email" placeholder="Email">
+      <input id="registerPassword" type="password" placeholder="Password">
+      <button class="primaryButton" onclick="register()">Sign up</button>
+      <p class="switchAuth" onclick="showLogin()">Already have an account? Log in</p>
     </div>
-  </div>
 
-  <div id="status" role="status" aria-live="polite"></div>
+    <p id="authStatus"></p>
+  </div>
 </div>
 
 <div id="app">
-  <aside class="sidebar">
-    <div class="topbar">
-      <h2>💬 JoshChat</h2>
+
+  <div class="sidebar">
+    <div class="sidebarHeader">
+      <h2>JoshChat</h2>
+      <button class="smallButton" onclick="logout()">Log out</button>
     </div>
 
-    <div class="profile">
-      Logged in as <strong id="myUsername"></strong>
-      <br><br>
-      <button onclick="logout()">Log out</button>
+    <div style="padding:12px;">
+      <input
+        class="searchBox"
+        id="userSearch"
+        placeholder="Search for people..."
+        oninput="searchUsers()"
+      >
+      <div id="searchResults"></div>
     </div>
 
-    <div class="search">
-      <input id="userSearch"
-        placeholder="Search usernames..."
-        oninput="searchUsers()">
+    <div style="padding: 0 15px 10px; color:#aebac1;">
+      Contacts
     </div>
 
-    <div class="section-label">Contacts</div>
-    <div id="conversationList">
-      <div class="person">Loading contacts...</div>
+    <div id="conversationList"></div>
+  </div>
+
+  <div class="mainChat">
+    <div id="chatHeader" class="chatHeader hidden">
+      <button class="smallButton backButton hidden" onclick="closeChat()">←</button>
+      <div class="avatar" id="chatAvatar">?</div>
+      <h3 id="chatName">Chat</h3>
     </div>
 
-    <div class="section-label">Search results</div>
-    <div id="results">
-      <div class="person">Search for someone to chat with!</div>
-    </div>
-  </aside>
-
-  <main class="chat">
-    <div id="welcome">
+    <div id="welcome" class="welcome">
       <div>
-        <h1>Welcome to JoshChat!</h1>
-        <p>Choose a contact or search for someone.</p>
+        <h2 style="color:#c4b5fd;">Welcome to JoshChat</h2>
+        <p>Select a contact or search for someone to start chatting.</p>
       </div>
     </div>
 
-    <div id="chatArea" style="display:none; flex:1; flex-direction:column; min-height:0;">
-      <div class="chatheader" id="chatTitle"></div>
-      <div id="messages"></div>
+    <div id="messages" class="hidden"></div>
 
-      <form class="composer" onsubmit="sendMessage(event)">
-        <input id="messageInput"
-          placeholder="Type a message..."
-          maxlength="2000"
-          autocomplete="off">
-        <button type="submit" aria-label="Send message">➤</button>
-      </form>
+    <div id="sendArea" class="sendArea hidden">
+      <input
+        id="messageInput"
+        class="messageInput"
+        placeholder="Type a message..."
+        onkeydown="if(event.key === 'Enter') sendMessage()"
+      >
+      <button class="sendButton" onclick="sendMessage()">Send</button>
     </div>
-  </main>
+  </div>
+
 </div>
 
 <script>
-const SUPABASE_URL =
-  "https://crjwyglodjiivqblvyau.supabase.co";
-
-const SUPABASE_KEY =
-  "sb_publishable_efGpqsEi0cd4NcmOCzSE7Q_fCpN2FPW";
+const SUPABASE_URL = "https://crjwyglodjiivqblvyau.supabase.co";
+const SUPABASE_KEY = "sb_publishable_efGpqsEi0cd4NcmOCzSE7Q_fCpN2FPW";
 
 const db = window.supabase.createClient(
   SUPABASE_URL,
@@ -389,68 +409,65 @@ const db = window.supabase.createClient(
 );
 
 let currentUser = null;
-let currentChat = null;
-let currentChatUser = null;
-let messageChannel = null;
-let openingChat = false;
-let searchNumber = 0;
+let currentProfile = null;
+let currentConversation = null;
+let currentContact = null;
+let messageSubscription = null;
+let conversationRefreshTimer = null;
 
-function status(message) {
-  document.getElementById("status").textContent = message;
+function showRegister() {
+  document.getElementById("loginForm").classList.add("hidden");
+  document.getElementById("registerForm").classList.remove("hidden");
+  document.getElementById("authStatus").textContent = "";
 }
 
 function showLogin() {
-  document.getElementById("registerForm").style.display = "none";
-  document.getElementById("loginForm").style.display = "block";
-  status("");
-}
-
-function showRegister() {
-  document.getElementById("loginForm").style.display = "none";
-  document.getElementById("registerForm").style.display = "block";
-  status("");
+  document.getElementById("registerForm").classList.add("hidden");
+  document.getElementById("loginForm").classList.remove("hidden");
+  document.getElementById("authStatus").textContent = "";
 }
 
 async function register() {
-  const username = document.getElementById("regUsername")
-    .value.trim().toLowerCase();
+  const username = document.getElementById("registerUsername").value.trim();
+  const displayName = document.getElementById("registerDisplayName").value.trim();
+  const email = document.getElementById("registerEmail").value.trim();
+  const password = document.getElementById("registerPassword").value;
 
-  const display = document.getElementById("regDisplay")
-    .value.trim();
+  const status = document.getElementById("authStatus");
 
-  const email = document.getElementById("regEmail")
-    .value.trim();
-
-  const password = document.getElementById("regPassword").value;
-
-  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
-    return status("Username must be 3–20 characters using letters, numbers or underscores.");
+  if (!username || !displayName || !email || !password) {
+    status.textContent = "Please fill in every box.";
+    return;
   }
 
-  if (!email || password.length < 8) {
-    return status("Enter a valid email and a password of at least 8 characters.");
+  if (username.length < 3) {
+    status.textContent = "Username must be at least 3 characters.";
+    return;
   }
 
-  status("Creating your account...");
+  status.textContent = "Creating account...";
 
   const { data, error } = await db.auth.signUp({
     email,
     password,
     options: {
       data: {
-        username,
-        display_name: display
+        username: username.toLowerCase(),
+        display_name: displayName
       }
     }
   });
 
-  if (error) return status(error.message);
+  if (error) {
+    status.textContent = error.message;
+    return;
+  }
 
   if (data.session) {
-    currentUser = data.user;
-    await enterApp();
+    await startApp(data.user);
   } else {
-    status("Account created! Check your email to confirm your account, then log in.");
+    status.textContent = "Account created! Check your email if confirmation is required, then log in.";
+    showLogin();
   }
 }
 
@@ -458,534 +475,478 @@ async function login() {
   const email = document.getElementById("loginEmail").value.trim();
   const password = document.getElementById("loginPassword").value;
 
-  status("Logging in...");
+  const status = document.getElementById("authStatus");
+  status.textContent = "Logging in...";
 
   const { data, error } = await db.auth.signInWithPassword({
     email,
     password
   });
 
-  if (error) return status(error.message);
+  if (error) {
+    status.textContent = error.message;
+    return;
+  }
 
-  currentUser = data.user;
-  await enterApp();
+  await startApp(data.user);
 }
 
 async function logout() {
-  if (messageChannel) {
-    await db.removeChannel(messageChannel);
-    messageChannel = null;
+  if (messageSubscription) {
+    await db.removeChannel(messageSubscription);
+    messageSubscription = null;
   }
 
   await db.auth.signOut();
 
   currentUser = null;
-  currentChat = null;
-  currentChatUser = null;
+  currentProfile = null;
+  currentConversation = null;
+  currentContact = null;
 
   document.getElementById("app").style.display = "none";
-  document.getElementById("auth").style.display = "block";
-
-  document.getElementById("chatArea").style.display = "none";
-  document.getElementById("welcome").style.display = "flex";
-
-  showLogin();
+  document.getElementById("authScreen").style.display = "flex";
 }
 
-async function enterApp() {
-  const { data: authData, error: authError } =
-    await db.auth.getUser();
-
-  if (authError || !authData.user) {
-    status("Your session has expired. Please log in again.");
-    return;
-  }
-
-  currentUser = authData.user;
+async function startApp(user) {
+  currentUser = user;
 
   const { data: profile, error } = await db
     .from("profiles")
-    .select("username, display_name")
-    .eq("id", currentUser.id)
+    .select("*")
+    .eq("id", user.id)
     .single();
 
-  if (error) {
-    status("Could not load your profile: " + error.message);
+  if (error || !profile) {
+    document.getElementById("authStatus").textContent =
+      "Could not load your profile: " + (error?.message || "Profile not found");
     return;
   }
 
-  document.getElementById("auth").style.display = "none";
-  document.getElementById("app").style.display = "grid";
+  currentProfile = profile;
 
-  document.getElementById("myUsername").textContent =
-    "@" + profile.username;
-
-  document.getElementById("results").textContent =
-    "Search for a username to chat!";
+  document.getElementById("authScreen").style.display = "none";
+  document.getElementById("app").style.display = "flex";
+  document.getElementById("app").classList.remove("chatOpen");
 
   await loadConversations();
+}
+
+async function searchUsers() {
+  const search = document.getElementById("userSearch").value.trim();
+  const resultsBox = document.getElementById("searchResults");
+
+  resultsBox.innerHTML = "";
+
+  if (search.length < 2) return;
+
+  const { data, error } = await db
+    .from("profiles")
+    .select("id, username, display_name")
+    .or(`username.ilike.%${search}%,display_name.ilike.%${search}%`)
+    .neq("id", currentUser.id)
+    .limit(10);
+
+  if (error) {
+    resultsBox.textContent = "Search failed: " + error.message;
+    return;
+  }
+
+  if (!data || data.length === 0) {
+    resultsBox.textContent = "No users found.";
+    return;
+  }
+
+  data.forEach(person => {
+    const item = document.createElement("div");
+    item.className = "searchResult";
+
+    const name = document.createElement("strong");
+    name.textContent = person.display_name || person.username;
+
+    const username = document.createElement("div");
+    username.style.color = "#aebac1";
+    username.style.fontSize = "12px";
+    username.textContent = "@" + person.username;
+
+    item.appendChild(name);
+    item.appendChild(username);
+
+    item.onclick = async () => {
+      resultsBox.innerHTML = "";
+      document.getElementById("userSearch").value = "";
+      await openChat(person);
+    };
+
+    resultsBox.appendChild(item);
+  });
 }
 
 async function loadConversations() {
   if (!currentUser) return;
 
   const list = document.getElementById("conversationList");
-  list.textContent = "Loading contacts...";
+  list.innerHTML = "";
 
-  const { data: memberships, error: memberError } = await db
+  const { data: memberships, error: membershipError } = await db
     .from("conversation_members")
     .select("conversation_id")
     .eq("user_id", currentUser.id);
 
-  if (memberError) {
-    list.textContent = "Could not load contacts.";
-    console.error("Membership error:", memberError);
+  if (membershipError) {
+    list.textContent = "Could not load contacts: " + membershipError.message;
     return;
   }
 
-  const ids = [...new Set(
-    (memberships || []).map(m => m.conversation_id)
+  if (!memberships || memberships.length === 0) {
+    list.textContent = "Search for someone to start chatting.";
+    return;
+  }
+
+  const conversationIds = [...new Set(
+    memberships.map(m => m.conversation_id)
   )];
 
-  if (!ids.length) {
-    list.textContent = "No contacts yet. Search for someone!";
-    return;
-  }
-
-  const { data: conversations, error: chatError } = await db
+  const { data: conversations, error: conversationError } = await db
     .from("conversations")
-    .select("id, title, is_group, created_at")
-    .in("id", ids)
+    .select("id, is_group, title")
+    .in("id", conversationIds)
     .eq("is_group", false);
 
-  if (chatError) {
-    list.textContent = "Could not load conversations.";
-    console.error("Conversation error:", chatError);
+  if (conversationError) {
+    list.textContent = "Could not load conversations: " + conversationError.message;
     return;
   }
 
-  if (!conversations || !conversations.length) {
-    list.textContent = "No contacts yet.";
+  if (!conversations || conversations.length === 0) {
+    list.textContent = "Search for someone to start chatting.";
     return;
   }
 
-  const conversationIds = conversations.map(c => c.id);
+  const ids = conversations.map(c => c.id);
 
-  const { data: otherMembers, error: otherError } = await db
+  const { data: members, error: membersError } = await db
     .from("conversation_members")
     .select("conversation_id, user_id")
-    .in("conversation_id", conversationIds)
-    .neq("user_id", currentUser.id);
+    .in("conversation_id", ids);
 
-  if (otherError) {
-    list.textContent = "Could not load conversation members.";
-    console.error("Other member error:", otherError);
+  if (membersError) {
+    list.textContent = "Could not load members: " + membersError.message;
     return;
   }
 
-  const otherIds = [...new Set(
-    (otherMembers || []).map(m => m.user_id)
+  const otherUserIds = [...new Set(
+    (members || [])
+      .filter(m => m.user_id !== currentUser.id)
+      .map(m => m.user_id)
   )];
 
-  if (!otherIds.length) {
-    list.textContent = "No contacts yet.";
-    return;
-  }
+  if (otherUserIds.length === 0) return;
 
-  const { data: profiles, error: profileError } = await db
+  const { data: profiles, error: profilesError } = await db
     .from("profiles")
     .select("id, username, display_name")
-    .in("id", otherIds);
+    .in("id", otherUserIds);
 
-  if (profileError) {
-    list.textContent = "Could not load profiles.";
-    console.error("Profile error:", profileError);
+  if (profilesError) {
+    list.textContent = "Could not load profiles: " + profilesError.message;
     return;
   }
 
-  const { data: messages, error: messageError } = await db
+  const { data: allMessages } = await db
     .from("messages")
-    .select("id, conversation_id, sender_id, content, created_at")
-    .in("conversation_id", conversationIds)
-    .order("created_at", { ascending: false })
-    .limit(500);
+    .select("conversation_id, content, created_at, sender_id")
+    .in("conversation_id", ids)
+    .order("created_at", { ascending: false });
 
-  if (messageError) {
-    list.textContent = "Could not load recent messages.";
-    console.error("Message error:", messageError);
-    return;
-  }
+  const latestByConversation = new Map();
 
-  // Get the newest message for each conversation.
-  const latestMessages = {};
-
-  (messages || []).forEach(message => {
-    if (!latestMessages[message.conversation_id]) {
-      latestMessages[message.conversation_id] = message;
+  (allMessages || []).forEach(message => {
+    if (!latestByConversation.has(message.conversation_id)) {
+      latestByConversation.set(message.conversation_id, message);
     }
   });
 
-  // Build the conversation entries.
-  const items = conversations.map(conversation => {
-    const member = otherMembers.find(
-      m => m.conversation_id === conversation.id
+  const contacts = [];
+
+  conversations.forEach(conversation => {
+    const member = (members || []).find(
+      m => m.conversation_id === conversation.id &&
+           m.user_id !== currentUser.id
     );
 
-    const profile = member
-      ? profiles.find(p => p.id === member.user_id)
-      : null;
+    if (!member) return;
 
-    return {
+    const profile = (profiles || []).find(
+      p => p.id === member.user_id
+    );
+
+    if (!profile) return;
+
+    const latest = latestByConversation.get(conversation.id);
+
+    contacts.push({
       conversation,
       profile,
-      latest: latestMessages[conversation.id] || null
-    };
-  }).filter(item => item.profile);
+      latest,
+      activity: latest
+        ? new Date(latest.created_at).getTime()
+        : 0
+    });
+  });
 
-  // FIX: group conversations by the other person's user ID.
-  // If duplicate conversations exist, show only the most active one.
-  const contacts = new Map();
+  // Show only one contact for each person.
+  const grouped = new Map();
 
-  items.forEach(item => {
-    const personId = item.profile.id;
+  contacts.forEach(contact => {
+    const existing = grouped.get(contact.profile.id);
 
-    const activity = item.latest
-      ? new Date(item.latest.created_at).getTime()
-      : new Date(item.conversation.created_at).getTime();
-
-    const existing = contacts.get(personId);
-
-    if (!existing || activity > existing.activity) {
-      contacts.set(personId, {
-        ...item,
-        activity
-      });
+    if (!existing || contact.activity > existing.activity) {
+      grouped.set(contact.profile.id, contact);
     }
   });
 
-  const uniqueContacts = [...contacts.values()].sort(
-    (a, b) => b.activity - a.activity
-  );
+  const uniqueContacts = [...grouped.values()]
+    .sort((a, b) => b.activity - a.activity);
 
-  list.replaceChildren();
+  list.innerHTML = "";
 
-  if (!uniqueContacts.length) {
-    list.textContent = "No contacts yet.";
+  if (uniqueContacts.length === 0) {
+    list.textContent = "Search for someone to start chatting.";
     return;
   }
 
-  uniqueContacts.forEach(item => {
-    const person = item.profile;
-    const latest = item.latest;
-
+  uniqueContacts.forEach(contact => {
     const row = document.createElement("div");
-    row.className = "person conversation-person";
+    row.className = "contact";
 
-    const top = document.createElement("div");
-    top.className = "conversation-top";
+    if (currentContact?.id === contact.profile.id) {
+      row.classList.add("active");
+    }
 
-    const name = document.createElement("strong");
-    name.textContent = person.display_name || person.username;
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = (contact.profile.display_name ||
+      contact.profile.username || "?").charAt(0).toUpperCase();
 
-    const time = document.createElement("span");
-    time.className = "conversation-time";
+    const info = document.createElement("div");
+    info.className = "contactInfo";
 
-    if (latest) {
+    const name = document.createElement("div");
+    name.className = "contactName";
+    name.textContent = contact.profile.display_name ||
+      contact.profile.username;
+
+    const preview = document.createElement("div");
+    preview.className = "contactPreview";
+
+    if (contact.latest) {
+      preview.textContent =
+        (contact.latest.sender_id === currentUser.id ? "You: " : "") +
+        contact.latest.content;
+    } else {
+      preview.textContent = "Start a conversation";
+    }
+
+    const time = document.createElement("div");
+    time.className = "contactTime";
+
+    if (contact.latest) {
       time.textContent = new Date(
-        latest.created_at
+        contact.latest.created_at
       ).toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit"
       });
     }
 
-    top.append(name, time);
+    info.appendChild(name);
+    info.appendChild(preview);
 
-    const username = document.createElement("div");
-    username.style.fontSize = "11px";
-    username.style.color = "#667781";
-    username.textContent = "@" + person.username;
+    row.appendChild(avatar);
+    row.appendChild(info);
+    row.appendChild(time);
 
-    const preview = document.createElement("div");
-    preview.className = "conversation-preview";
-
-    preview.textContent = latest
-      ? (latest.sender_id === currentUser.id ? "You: " : "") + latest.content
-      : "No messages yet";
-
-    row.append(top, username, preview);
-
-    // Open the selected person's chosen conversation.
-    row.onclick = () => openChat(person);
+    row.onclick = () => openChat(contact.profile);
 
     list.appendChild(row);
   });
 }
 
-async function searchUsers() {
-  if (!currentUser) return;
+async function openChat(otherUser) {
+  if (!otherUser || !currentUser) return;
 
-  const thisSearch = ++searchNumber;
+  currentContact = otherUser;
 
-  const query = document.getElementById("userSearch")
-    .value.trim().replace(/^@/, "");
-
-  const results = document.getElementById("results");
-
-  if (query.length < 2) {
-    results.textContent = "Type at least 2 characters.";
-    return;
-  }
-
-  results.textContent = "Searching...";
-
-  const { data, error } = await db
-    .from("profiles")
-    .select("id, username, display_name")
-    .ilike("username", "%" + query + "%")
-    .neq("id", currentUser.id)
-    .limit(20);
-
-  if (thisSearch !== searchNumber) return;
+  const { data: conversationId, error } = await db.rpc(
+    "create_private_conversation",
+    {
+      other_user_id: otherUser.id
+    }
+  );
 
   if (error) {
-    results.textContent = "Search failed: " + error.message;
+    alert("Could not open chat: " + error.message);
     return;
   }
 
-  results.replaceChildren();
+  currentConversation = conversationId;
 
-  if (!data.length) {
-    results.textContent = "No users found.";
-    return;
-  }
+  document.getElementById("app").classList.add("chatOpen");
+  document.getElementById("welcome").classList.add("hidden");
+  document.getElementById("chatHeader").classList.remove("hidden");
+  document.getElementById("messages").classList.remove("hidden");
+  document.getElementById("sendArea").classList.remove("hidden");
 
-  data.forEach(user => {
-    const item = document.createElement("div");
-    item.className = "person";
+  document.getElementById("chatName").textContent =
+    otherUser.display_name || otherUser.username;
 
-    const name = document.createElement("strong");
-    name.textContent = user.display_name || user.username;
+  document.getElementById("chatAvatar").textContent =
+    (otherUser.display_name || otherUser.username || "?")
+      .charAt(0).toUpperCase();
 
-    const username = document.createElement("div");
-    username.textContent = "@" + user.username;
+  await loadMessages();
+  subscribeToMessages();
+  await loadConversations();
 
-    item.append(name, username);
-    item.onclick = () => openChat(user);
-
-    results.appendChild(item);
-  });
+  document.getElementById("messageInput").focus();
 }
 
-async function openChat(otherUser) {
-  if (openingChat) return;
-
-  openingChat = true;
-
-  try {
-    const { data: authData, error: authError } =
-      await db.auth.getUser();
-
-    if (authError || !authData.user) {
-      alert("Your session has expired. Please log in again.");
-      return;
-    }
-
-    currentUser = authData.user;
-
-    if (!otherUser || otherUser.id === currentUser.id) {
-      alert("You cannot start a chat with yourself.");
-      return;
-    }
-
-    currentChatUser = otherUser;
-
-    const { data: conversationId, error } = await db.rpc(
-      "create_private_conversation",
-      {
-        other_user_id: otherUser.id
-      }
-    );
-
-    if (error) {
-      console.error("Chat creation error:", error);
-      alert("Could not create chat: " + error.message);
-      return;
-    }
-
-    if (!conversationId) {
-      alert("Supabase did not return a conversation ID.");
-      return;
-    }
-
-    currentChat = conversationId;
-
-    document.getElementById("welcome").style.display = "none";
-    document.getElementById("chatArea").style.display = "flex";
-
-    document.getElementById("chatTitle").textContent =
-      (otherUser.display_name || otherUser.username) +
-      "  ·  @" + otherUser.username;
-
-    await loadMessages();
-    subscribeToMessages();
-    await loadConversations();
-
-  } catch (error) {
-    console.error("Unexpected chat error:", error);
-    alert("Something went wrong: " + error.message);
-  } finally {
-    openingChat = false;
-  }
+function closeChat() {
+  document.getElementById("app").classList.remove("chatOpen");
 }
 
 async function loadMessages() {
-  const chatBeingLoaded = currentChat;
+  if (!currentConversation) return;
+
+  const box = document.getElementById("messages");
 
   const { data, error } = await db
     .from("messages")
-    .select("id, sender_id, content, created_at")
-    .eq("conversation_id", chatBeingLoaded)
-    .order("created_at", { ascending: true })
-    .limit(100);
+    .select("*")
+    .eq("conversation_id", currentConversation)
+    .order("created_at", { ascending: true });
 
   if (error) {
-    alert("Could not load messages: " + error.message);
+    box.innerHTML = "Could not load messages: " + error.message;
     return;
   }
 
-  if (currentChat !== chatBeingLoaded) return;
+  box.innerHTML = "";
 
-  const area = document.getElementById("messages");
-  area.replaceChildren();
+  (data || []).forEach(message => {
+    displayMessage(message);
+  });
 
-  data.forEach(addMessage);
-  area.scrollTop = area.scrollHeight;
+  box.scrollTop = box.scrollHeight;
 }
 
-function addMessage(message) {
-  if (document.querySelector(
-    '[data-message-id="' + message.id + '"]'
-  )) {
-    return;
-  }
+function displayMessage(message) {
+  const box = document.getElementById("messages");
 
-  const area = document.getElementById("messages");
   const bubble = document.createElement("div");
+  bubble.className = "message";
 
-  bubble.className = "bubble" +
-    (message.sender_id === currentUser.id ? " mine" : "");
-
-  bubble.dataset.messageId = message.id;
+  if (message.sender_id === currentUser.id) {
+    bubble.classList.add("mine");
+  }
 
   const content = document.createElement("div");
   content.textContent = message.content;
 
-  const time = document.createElement("span");
-  time.className = "timestamp";
-  time.textContent = new Date(message.created_at).toLocaleTimeString(
-    [], { hour: "2-digit", minute: "2-digit" }
-  );
+  const time = document.createElement("div");
+  time.className = "messageTime";
+  time.textContent = new Date(
+    message.created_at
+  ).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit"
+  });
 
-  bubble.append(content, time);
-  area.appendChild(bubble);
-  area.scrollTop = area.scrollHeight;
+  bubble.appendChild(content);
+  bubble.appendChild(time);
+
+  box.appendChild(bubble);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendMessage() {
+  const input = document.getElementById("messageInput");
+  const content = input.value.trim();
+
+  if (!content || !currentConversation) return;
+
+  input.disabled = true;
+
+  const { error } = await db
+    .from("messages")
+    .insert({
+      conversation_id: currentConversation,
+      sender_id: currentUser.id,
+      content: content
+    });
+
+  input.disabled = false;
+
+  if (error) {
+    alert("Message could not be sent: " + error.message);
+    return;
+  }
+
+  input.value = "";
+
+  await loadMessages();
+  await loadConversations();
+
+  input.focus();
 }
 
 function subscribeToMessages() {
-  if (messageChannel) {
-    db.removeChannel(messageChannel);
-    messageChannel = null;
+  if (messageSubscription) {
+    db.removeChannel(messageSubscription);
+    messageSubscription = null;
   }
 
-  const subscribedChat = currentChat;
-
-  messageChannel = db
-    .channel("chat-" + subscribedChat)
+  messageSubscription = db
+    .channel("chat-" + currentConversation)
     .on(
       "postgres_changes",
       {
-        event: "INSERT",
+        event: "*",
         schema: "public",
         table: "messages",
-        filter: "conversation_id=eq." + subscribedChat
+        filter: "conversation_id=eq." + currentConversation
       },
-      payload => {
-        if (currentChat === subscribedChat) {
-          addMessage(payload.new);
-          loadConversations();
-        }
+      async () => {
+        await loadMessages();
+        await loadConversations();
       }
     )
     .subscribe();
 }
 
-async function sendMessage(event) {
-  event.preventDefault();
-
-  if (!currentChat) return;
-
-  const input = document.getElementById("messageInput");
-  const content = input.value.trim();
-
-  if (!content) return;
-
-  input.disabled = true;
-
-  try {
-    const { data: authData, error: authError } =
-      await db.auth.getUser();
-
-    if (authError || !authData.user) {
-      alert("Please log in again.");
-      return;
-    }
-
-    const { error } = await db
-      .from("messages")
-      .insert({
-        conversation_id: currentChat,
-        sender_id: authData.user.id,
-        content
-      });
-
-    if (error) {
-      alert("Message failed: " + error.message);
-      return;
-    }
-
-    input.value = "";
-    await loadConversations();
-
-  } finally {
-    input.disabled = false;
-    input.focus();
-  }
-}
-
 db.auth.onAuthStateChange((event, session) => {
-  if (event === "SIGNED_IN" && session) {
-    currentUser = session.user;
+  if (session?.user && !currentUser) {
+    setTimeout(() => startApp(session.user), 0);
   }
 
-  if (event === "SIGNED_OUT") {
+  if (!session && currentUser) {
     currentUser = null;
+    currentProfile = null;
+    document.getElementById("app").style.display = "none";
+    document.getElementById("authScreen").style.display = "flex";
   }
 });
 
-(async function start() {
-  const { data, error } = await db.auth.getSession();
+async function restoreSession() {
+  const { data } = await db.auth.getSession();
 
-  if (error) {
-    status("Could not restore session: " + error.message);
-    return;
+  if (data.session?.user) {
+    await startApp(data.session.user);
   }
+}
 
-  if (data.session) {
-    currentUser = data.session.user;
-    await enterApp();
-  }
-})();
+restoreSession();
 </script>
 
 </body>
