@@ -1,0 +1,657 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JoshChat</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #e9edef;
+  color: #111b21;
+}
+
+button, input { font: inherit; }
+
+button {
+  cursor: pointer;
+  border: none;
+}
+
+#auth {
+  max-width: 420px;
+  margin: 65px auto;
+  padding: 30px;
+  background: white;
+  border-radius: 15px;
+  box-shadow: 0 5px 25px #0001;
+}
+
+.logo {
+  text-align: center;
+  color: #128c7e;
+  font-size: 34px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  text-align: center;
+  color: #667781;
+  margin-bottom: 25px;
+}
+
+input {
+  width: 100%;
+  padding: 13px;
+  margin: 7px 0 15px;
+  border: 1px solid #d4dadd;
+  border-radius: 8px;
+  outline-color: #128c7e;
+}
+
+label {
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.primary {
+  width: 100%;
+  padding: 13px;
+  background: #128c7e;
+  color: white;
+  border-radius: 8px;
+  font-weight: bold;
+}
+
+.primary:hover { background: #075e54; }
+
+.switch {
+  text-align: center;
+  margin-top: 20px;
+  color: #128c7e;
+  cursor: pointer;
+}
+
+#app {
+  display: none;
+  height: 100vh;
+  max-width: 1200px;
+  margin: auto;
+  background: white;
+  grid-template-columns: 340px 1fr;
+  overflow: hidden;
+}
+
+.sidebar {
+  border-right: 1px solid #ddd;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  background: #f0f2f5;
+  padding: 18px;
+}
+
+.topbar h2 {
+  color: #128c7e;
+  margin: 0;
+}
+
+.profile {
+  padding: 13px 18px;
+  background: #f8f9fa;
+  font-size: 14px;
+}
+
+.search {
+  padding: 12px;
+  border-bottom: 1px solid #eee;
+}
+
+.search input { margin: 0; }
+
+#results {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.person {
+  padding: 15px;
+  border-bottom: 1px solid #eee;
+  cursor: pointer;
+}
+
+.person:hover { background: #f0f2f5; }
+
+.person strong { color: #128c7e; }
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #efeae2;
+}
+
+.chatheader {
+  padding: 16px;
+  background: #f0f2f5;
+  font-weight: bold;
+}
+
+#messages {
+  flex: 1;
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bubble {
+  max-width: 75%;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: white;
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1px 2px #0001;
+}
+
+.bubble.mine {
+  align-self: flex-end;
+  background: #d9fdd3;
+}
+
+.timestamp {
+  display: block;
+  color: #667781;
+  font-size: 10px;
+  margin-top: 5px;
+  text-align: right;
+}
+
+.composer {
+  padding: 12px;
+  background: #f0f2f5;
+  display: flex;
+  gap: 8px;
+}
+
+.composer input {
+  margin: 0;
+  border-radius: 25px;
+}
+
+.composer button {
+  background: #128c7e;
+  color: white;
+  border-radius: 50%;
+  width: 48px;
+  flex-shrink: 0;
+}
+
+#welcome {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px;
+  color: #667781;
+}
+
+#status {
+  font-size: 13px;
+  margin-top: 12px;
+  color: #c0392b;
+}
+
+@media(max-width:650px) {
+  #auth { margin: 20px; }
+  #app { grid-template-columns: 125px 1fr; }
+  .topbar { padding: 12px 7px; }
+  .topbar h2 { font-size: 17px; }
+  .profile { padding: 10px 7px; font-size: 11px; }
+  .person { padding: 12px 7px; font-size: 12px; }
+  .search { padding: 6px; }
+  .search input { font-size: 11px; padding: 9px 5px; }
+}
+</style>
+</head>
+
+<body>
+
+<div id="auth">
+  <div class="logo">💬 JoshChat</div>
+  <div class="subtitle">Your conversations, all in one place.</div>
+
+  <div id="registerForm">
+    <h2>Create account</h2>
+
+    <label>Username</label>
+    <input id="regUsername" placeholder="e.g. josh123" maxlength="20">
+
+    <label>Display name</label>
+    <input id="regDisplay" placeholder="Your name" maxlength="40">
+
+    <label>Email (private)</label>
+    <input id="regEmail" type="email" placeholder="you@example.com">
+
+    <label>Password</label>
+    <input id="regPassword" type="password" placeholder="At least 8 characters">
+
+    <button class="primary" onclick="register()">Create account</button>
+
+    <div class="switch" onclick="showLogin()">
+      Already registered? Log in
+    </div>
+  </div>
+
+  <div id="loginForm" style="display:none">
+    <h2>Welcome back!</h2>
+
+    <label>Email</label>
+    <input id="loginEmail" type="email" placeholder="Your email">
+
+    <label>Password</label>
+    <input id="loginPassword" type="password" placeholder="Your password">
+
+    <button class="primary" onclick="login()">Log in</button>
+
+    <div class="switch" onclick="showRegister()">
+      Need an account? Register
+    </div>
+  </div>
+
+  <div id="status" role="status" aria-live="polite"></div>
+</div>
+
+<div id="app">
+
+  <aside class="sidebar">
+    <div class="topbar">
+      <h2>💬 JoshChat</h2>
+    </div>
+
+    <div class="profile">
+      Logged in as <strong id="myUsername"></strong>
+      <br><br>
+      <button onclick="logout()">Log out</button>
+    </div>
+
+    <div class="search">
+      <input id="userSearch"
+        placeholder="Search usernames..."
+        oninput="searchUsers()">
+    </div>
+
+    <div id="results">
+      <div class="person">Search for someone to chat with!</div>
+    </div>
+  </aside>
+
+  <main class="chat">
+    <div id="welcome">
+      <div>
+        <h1>Welcome to JoshChat!</h1>
+        <p>Search for a username to start a conversation.</p>
+      </div>
+    </div>
+
+    <div id="chatArea" style="display:none; flex:1; flex-direction:column; min-height:0;">
+      <div class="chatheader" id="chatTitle"></div>
+      <div id="messages"></div>
+
+      <form class="composer" onsubmit="sendMessage(event)">
+        <input id="messageInput"
+          placeholder="Type a message..."
+          maxlength="2000"
+          autocomplete="off">
+        <button type="submit" aria-label="Send message">➤</button>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script>
+const SUPABASE_URL =
+  "https://crjwyglodjiivqblvyau.supabase.co";
+
+const SUPABASE_KEY =
+  "sb_publishable_efGpqsEi0cd4NcmOCzSE7Q_fCpN2FPW";
+
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+let currentUser = null;
+let currentChat = null;
+let currentChatUser = null;
+let messageChannel = null;
+
+function status(message) {
+  document.getElementById("status").textContent = message;
+}
+
+function showLogin() {
+  document.getElementById("registerForm").style.display = "none";
+  document.getElementById("loginForm").style.display = "block";
+  status("");
+}
+
+function showRegister() {
+  document.getElementById("loginForm").style.display = "none";
+  document.getElementById("registerForm").style.display = "block";
+  status("");
+}
+
+async function register() {
+  const username = document.getElementById("regUsername")
+    .value.trim().toLowerCase();
+
+  const display = document.getElementById("regDisplay")
+    .value.trim();
+
+  const email = document.getElementById("regEmail")
+    .value.trim();
+
+  const password = document.getElementById("regPassword").value;
+
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+    return status("Username must be 3–20 characters using letters, numbers or underscores.");
+  }
+
+  if (!email || password.length < 8) {
+    return status("Enter a valid email and a password of at least 8 characters.");
+  }
+
+  status("Creating your account...");
+
+  const { data, error } = await db.auth.signUp({
+    email,
+    password,
+    options: {
+      data: {
+        username,
+        display_name: display
+      }
+    }
+  });
+
+  if (error) return status(error.message);
+
+  if (data.session) {
+    currentUser = data.user;
+    await enterApp();
+  } else {
+    status("Account created! Check your email to confirm your account, then log in.");
+  }
+}
+
+async function login() {
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+
+  status("Logging in...");
+
+  const { data, error } = await db.auth.signInWithPassword({
+    email,
+    password
+  });
+
+  if (error) return status(error.message);
+
+  currentUser = data.user;
+  await enterApp();
+}
+
+async function logout() {
+  if (messageChannel) {
+    await db.removeChannel(messageChannel);
+    messageChannel = null;
+  }
+
+  await db.auth.signOut();
+
+  currentUser = null;
+  currentChat = null;
+
+  document.getElementById("app").style.display = "none";
+  document.getElementById("auth").style.display = "block";
+  showLogin();
+}
+
+async function enterApp() {
+  const { data: profile, error } = await db
+    .from("profiles")
+    .select("username, display_name")
+    .eq("id", currentUser.id)
+    .single();
+
+  if (error) return status("Could not load your profile: " + error.message);
+
+  document.getElementById("auth").style.display = "none";
+  document.getElementById("app").style.display = "grid";
+  document.getElementById("myUsername").textContent =
+    "@" + profile.username;
+
+  document.getElementById("results").innerHTML =
+    '<div class="person">Search for a username to chat!</div>';
+}
+
+async function searchUsers() {
+  if (!currentUser) return;
+
+  const query = document.getElementById("userSearch")
+    .value.trim().replace(/^@/, "");
+
+  const results = document.getElementById("results");
+
+  if (query.length < 2) {
+    results.textContent = "Type at least 2 characters.";
+    return;
+  }
+
+  const { data, error } = await db
+    .from("profiles")
+    .select("id, username, display_name")
+    .ilike("username", "%" + query + "%")
+    .neq("id", currentUser.id)
+    .limit(20);
+
+  if (error) {
+    results.textContent = "Search failed: " + error.message;
+    return;
+  }
+
+  results.replaceChildren();
+
+  if (!data.length) {
+    results.textContent = "No users found.";
+    return;
+  }
+
+  data.forEach(user => {
+    const item = document.createElement("div");
+    item.className = "person";
+
+    const name = document.createElement("strong");
+    name.textContent = user.display_name || user.username;
+
+    const username = document.createElement("div");
+    username.textContent = "@" + user.username;
+
+    item.append(name, username);
+    item.onclick = () => openChat(user);
+
+    results.appendChild(item);
+  });
+}
+
+async function openChat(otherUser) {
+  currentChatUser = otherUser;
+
+  // Create a new private conversation.
+  const { data: conversation, error } = await db
+    .from("conversations")
+    .insert({
+      is_group: false,
+      created_by: currentUser.id
+    })
+    .select("id")
+    .single();
+
+  if (error) return alert("Could not create chat: " + error.message);
+
+  const { error: memberError } = await db
+    .from("conversation_members")
+    .insert([
+      { conversation_id: conversation.id, user_id: currentUser.id },
+      { conversation_id: conversation.id, user_id: otherUser.id }
+    ]);
+
+  if (memberError) {
+    return alert("Could not add chat members: " + memberError.message);
+  }
+
+  currentChat = conversation.id;
+
+  document.getElementById("welcome").style.display = "none";
+  document.getElementById("chatArea").style.display = "flex";
+  document.getElementById("chatTitle").textContent =
+    (otherUser.display_name || otherUser.username) +
+    "  ·  @" + otherUser.username;
+
+  await loadMessages();
+  subscribeToMessages();
+}
+
+async function loadMessages() {
+  const { data, error } = await db
+    .from("messages")
+    .select("id, sender_id, content, created_at")
+    .eq("conversation_id", currentChat)
+    .order("created_at", { ascending: true })
+    .limit(100);
+
+  if (error) return alert("Could not load messages: " + error.message);
+
+  const area = document.getElementById("messages");
+  area.replaceChildren();
+
+  data.forEach(addMessage);
+  area.scrollTop = area.scrollHeight;
+}
+
+function addMessage(message) {
+  if (document.querySelector('[data-message-id="' + message.id + '"]')) {
+    return;
+  }
+
+  const area = document.getElementById("messages");
+  const bubble = document.createElement("div");
+
+  bubble.className = "bubble" +
+    (message.sender_id === currentUser.id ? " mine" : "");
+
+  bubble.dataset.messageId = message.id;
+
+  const content = document.createElement("div");
+  content.textContent = message.content;
+
+  const time = document.createElement("span");
+  time.className = "timestamp";
+  time.textContent = new Date(message.created_at).toLocaleTimeString(
+    [], { hour: "2-digit", minute: "2-digit" }
+  );
+
+  bubble.append(content, time);
+  area.appendChild(bubble);
+  area.scrollTop = area.scrollHeight;
+}
+
+function subscribeToMessages() {
+  if (messageChannel) {
+    db.removeChannel(messageChannel);
+  }
+
+  messageChannel = db
+    .channel("chat-" + currentChat)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "messages",
+        filter: "conversation_id=eq." + currentChat
+      },
+      payload => addMessage(payload.new)
+    )
+    .subscribe();
+}
+
+async function sendMessage(event) {
+  event.preventDefault();
+
+  if (!currentChat) return;
+
+  const input = document.getElementById("messageInput");
+  const content = input.value.trim();
+
+  if (!content) return;
+
+  input.disabled = true;
+
+  const { error } = await db
+    .from("messages")
+    .insert({
+      conversation_id: currentChat,
+      sender_id: currentUser.id,
+      content
+    });
+
+  input.disabled = false;
+
+  if (error) {
+    alert("Message failed: " + error.message);
+    return;
+  }
+
+  input.value = "";
+}
+
+// Restore an existing signed-in session.
+db.auth.onAuthStateChange((event, session) => {
+  if (event === "SIGNED_IN" && session) {
+    currentUser = session.user;
+    setTimeout(() => {
+      if (document.getElementById("app").style.display !== "grid") {
+        enterApp();
+      }
+    }, 0);
+  }
+});
+
+(async function start() {
+  const { data } = await db.auth.getSession();
+
+  if (data.session) {
+    currentUser = data.session.user;
+    await enterApp();
+  }
+})();
+</script>
+
+</body>
+</html>
