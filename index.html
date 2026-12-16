@@ -340,6 +340,7 @@ let currentChat = null;
 let currentChatUser = null;
 let messageChannel = null;
 let openingChat = false;
+let searchNumber = 0;
 
 function status(message) {
   document.getElementById("status").textContent = message;
@@ -432,6 +433,9 @@ async function logout() {
   document.getElementById("app").style.display = "none";
   document.getElementById("auth").style.display = "block";
 
+  document.getElementById("chatArea").style.display = "none";
+  document.getElementById("welcome").style.display = "flex";
+
   showLogin();
 }
 
@@ -463,12 +467,14 @@ async function enterApp() {
   document.getElementById("myUsername").textContent =
     "@" + profile.username;
 
-  document.getElementById("results").innerHTML =
-    '<div class="person">Search for a username to chat!</div>';
+  document.getElementById("results").textContent =
+    "Search for a username to chat!";
 }
 
 async function searchUsers() {
   if (!currentUser) return;
+
+  const thisSearch = ++searchNumber;
 
   const query = document.getElementById("userSearch")
     .value.trim().replace(/^@/, "");
@@ -480,12 +486,16 @@ async function searchUsers() {
     return;
   }
 
+  results.textContent = "Searching...";
+
   const { data, error } = await db
     .from("profiles")
     .select("id, username, display_name")
     .ilike("username", "%" + query + "%")
     .neq("id", currentUser.id)
     .limit(20);
+
+  if (thisSearch !== searchNumber) return;
 
   if (error) {
     results.textContent = "Search failed: " + error.message;
@@ -516,13 +526,12 @@ async function searchUsers() {
   });
 }
 
-/* UPDATED CHAT CREATION FUNCTION */
 async function openChat(otherUser) {
   if (openingChat) return;
+
   openingChat = true;
 
   try {
-    // Get the currently authenticated Supabase user.
     const { data: authData, error: authError } =
       await db.auth.getUser();
 
@@ -531,60 +540,35 @@ async function openChat(otherUser) {
       return;
     }
 
-    // Always use the verified ID from Supabase.
     currentUser = authData.user;
 
-    if (otherUser.id === currentUser.id) {
+    if (!otherUser || otherUser.id === currentUser.id) {
       alert("You cannot start a chat with yourself.");
       return;
     }
 
     currentChatUser = otherUser;
 
-    // Create a new private conversation.
-    const { data: conversation, error } = await db
-      .from("conversations")
-      .insert({
-        is_group: false,
-        created_by: currentUser.id
-      })
-      .select("id")
-      .single();
+    // IMPORTANT: This calls the SQL function, not a direct INSERT.
+    const { data: conversationId, error } = await db.rpc(
+      "create_private_conversation",
+      {
+        other_user_id: otherUser.id
+      }
+    );
 
     if (error) {
-      console.error("Conversation creation error:", error);
-      alert(
-        "Could not create chat: " + error.message +
-        "\n\nCheck the conversations INSERT policy in Supabase."
-      );
+      console.error("Chat creation error:", error);
+      alert("Could not create chat: " + error.message);
       return;
     }
 
-    // Add both participants.
-    const { error: memberError } = await db
-      .from("conversation_members")
-      .insert([
-        {
-          conversation_id: conversation.id,
-          user_id: currentUser.id
-        },
-        {
-          conversation_id: conversation.id,
-          user_id: otherUser.id
-        }
-      ]);
-
-    if (memberError) {
-      console.error("Adding members error:", memberError);
-      alert(
-        "Chat was created, but members could not be added: " +
-        memberError.message +
-        "\n\nCheck the conversation_members INSERT policy in Supabase."
-      );
+    if (!conversationId) {
+      alert("Supabase did not return a conversation ID.");
       return;
     }
 
-    currentChat = conversation.id;
+    currentChat = conversationId;
 
     document.getElementById("welcome").style.display = "none";
     document.getElementById("chatArea").style.display = "flex";
@@ -596,6 +580,9 @@ async function openChat(otherUser) {
     await loadMessages();
     subscribeToMessages();
 
+  } catch (error) {
+    console.error("Unexpected chat error:", error);
+    alert("Something went wrong: " + error.message);
   } finally {
     openingChat = false;
   }
@@ -622,7 +609,9 @@ async function loadMessages() {
 }
 
 function addMessage(message) {
-  if (document.querySelector('[data-message-id="' + message.id + '"]')) {
+  if (document.querySelector(
+    '[data-message-id="' + message.id + '"]'
+  )) {
     return;
   }
 
@@ -654,17 +643,23 @@ function subscribeToMessages() {
     messageChannel = null;
   }
 
+  const subscribedChat = currentChat;
+
   messageChannel = db
-    .channel("chat-" + currentChat)
+    .channel("chat-" + subscribedChat)
     .on(
       "postgres_changes",
       {
         event: "INSERT",
         schema: "public",
         table: "messages",
-        filter: "conversation_id=eq." + currentChat
+        filter: "conversation_id=eq." + subscribedChat
       },
-      payload => addMessage(payload.new)
+      payload => {
+        if (currentChat === subscribedChat) {
+          addMessage(payload.new);
+        }
+      }
     )
     .subscribe();
 }
@@ -681,37 +676,43 @@ async function sendMessage(event) {
 
   input.disabled = true;
 
-  const { data: authData, error: authError } =
-    await db.auth.getUser();
+  try {
+    const { data: authData, error: authError } =
+      await db.auth.getUser();
 
-  if (authError || !authData.user) {
+    if (authError || !authData.user) {
+      alert("Please log in again.");
+      return;
+    }
+
+    const { error } = await db
+      .from("messages")
+      .insert({
+        conversation_id: currentChat,
+        sender_id: authData.user.id,
+        content
+      });
+
+    if (error) {
+      alert("Message failed: " + error.message);
+      return;
+    }
+
+    input.value = "";
+
+  } finally {
     input.disabled = false;
-    alert("Please log in again.");
-    return;
+    input.focus();
   }
-
-  const { error } = await db
-    .from("messages")
-    .insert({
-      conversation_id: currentChat,
-      sender_id: authData.user.id,
-      content
-    });
-
-  input.disabled = false;
-
-  if (error) {
-    alert("Message failed: " + error.message);
-    return;
-  }
-
-  input.value = "";
 }
 
-// Restore an existing signed-in session.
 db.auth.onAuthStateChange((event, session) => {
   if (event === "SIGNED_IN" && session) {
     currentUser = session.user;
+  }
+
+  if (event === "SIGNED_OUT") {
+    currentUser = null;
   }
 });
 
