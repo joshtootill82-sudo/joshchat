@@ -547,6 +547,7 @@ let currentProfile = null;
 let currentConversation = null;
 let currentContact = null;
 let messageSubscription = null;
+let inboxSubscription = null;
 let conversationRefreshTimer = null;
 
 let selectedAttachment = null;
@@ -793,6 +794,10 @@ async function logout() {
     await db.removeChannel(messageSubscription);
     messageSubscription = null;
   }
+  if (inboxSubscription) {
+    await db.removeChannel(inboxSubscription);
+    inboxSubscription = null;
+  }
 
   await db.auth.signOut();
 
@@ -829,6 +834,7 @@ async function startApp(user) {
   document.getElementById("app").classList.remove("chatOpen");
 
   await loadConversations();
+  subscribeToInbox();
 }
 
 async function searchUsers() {
@@ -1106,13 +1112,20 @@ async function loadConversations() {
     .order("created_at", { ascending: false });
 
 
-  const incomingIds = (allMessages || []).filter(m => m.sender_id !== currentUser.id).map(m => ({
-    message_id: m.id, user_id: currentUser.id, delivered_at: new Date().toISOString()
-  }));
-  if (incomingIds.length) {
-    const { error: receiptError } = await db.from("message_receipts")
-      .upsert(incomingIds, { onConflict: "message_id,user_id" });
-    if (receiptError) console.warn("Delivery receipts unavailable:", receiptError.message);
+  const incomingMessages = (allMessages || []).filter(m => m.sender_id !== currentUser.id);
+  if (incomingMessages.length) {
+    const incomingMessageIds = incomingMessages.map(m => m.id);
+    const existingReceipts = await db.from("message_receipts")
+      .select("message_id,delivered_at").in("message_id", incomingMessageIds);
+    const deliveredSet = new Set((existingReceipts.data || []).filter(r => r.delivered_at).map(r => r.message_id));
+    const toDeliver = incomingMessages.filter(m => !deliveredSet.has(m.id)).map(m => ({
+      message_id: m.id, user_id: currentUser.id, delivered_at: new Date().toISOString()
+    }));
+    if (toDeliver.length) {
+      const { error: receiptError } = await db.from("message_receipts")
+        .upsert(toDeliver, { onConflict: "message_id,user_id" });
+      if (receiptError) console.warn("Delivery receipts unavailable:", receiptError.message);
+    }
   }
   const latestByConversation = new Map();
 
@@ -1202,7 +1215,7 @@ async function loadConversations() {
 
 async function openChat(otherUser) {
   if (!otherUser || !currentUser) return;
-
+  stopTyping();
   currentContact = otherUser;
 
   const { data: conversationId, error } = await db.rpc(
@@ -1358,9 +1371,12 @@ async function loadMessages() {
     const reactionResult = await db.from("message_reactions").select("message_id,user_id,reaction").in("message_id", ids);
     reactions = reactionResult.data || [];
     const incoming = (data || []).filter(message => message.sender_id !== currentUser.id);
-    if (incoming.length) {
+    const receiptBefore = await db.from("message_receipts").select("message_id,read_at").in("message_id", ids);
+    const alreadyRead = new Set((receiptBefore.data || []).filter(r => r.read_at).map(r => r.message_id));
+    const unreadIncoming = incoming.filter(message => !alreadyRead.has(message.id));
+    if (unreadIncoming.length) {
       const now = new Date().toISOString();
-      const readRows = incoming.map(message => ({
+      const readRows = unreadIncoming.map(message => ({
         message_id: message.id, user_id: currentUser.id, delivered_at: now, read_at: now
       }));
       const { error: readError } = await db.from("message_receipts").upsert(readRows, { onConflict: "message_id,user_id" });
@@ -1623,6 +1639,19 @@ async function sendMessage() {
     sendButton.textContent = "Send";
     input.focus();
   }
+}
+
+function subscribeToInbox() {
+  if (inboxSubscription) db.removeChannel(inboxSubscription);
+  inboxSubscription = db.channel("joshchat-inbox-" + currentUser.id)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "messages"
+    }, async payload => {
+      if (payload.new?.sender_id !== currentUser.id) await loadConversations();
+    })
+    .subscribe();
 }
 
 function subscribeToMessages() {
