@@ -557,6 +557,7 @@ let voiceRecorder = null;
 let voiceStream = null;
 let voiceChunks = [];
 let voiceLimitTimer = null;
+let voiceConversationId = null;
 const CHAT_THEMES = { purple:"#8b5cf6", ocean:"#0ea5e9", forest:"#16a34a", rose:"#e879a8" };
 const CHAT_WALLPAPERS = {
   plain:"#0b141a",
@@ -982,6 +983,7 @@ function toggleVoiceRecording() {
     alert("Voice recording is not available in this browser or chat.");
     return;
   }
+  voiceConversationId = currentConversation;
   navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
     voiceStream = stream;
     voiceChunks = [];
@@ -1010,6 +1012,8 @@ async function finishVoiceRecording() {
   voiceStream = null;
   const recorder = voiceRecorder;
   voiceRecorder = null;
+  const targetConversation = voiceConversationId;
+  voiceConversationId = null;
   const mime = (recorder?.mimeType || "audio/webm").split(";")[0];
   const blob = new Blob(voiceChunks, { type: mime });
   voiceChunks = [];
@@ -1017,10 +1021,11 @@ async function finishVoiceRecording() {
   if (blob.size > 600000) { alert("That voice message is too large. Please record a shorter one."); return; }
   const reader = new FileReader();
   reader.onloadend = async () => {
+    if (!currentUser || !targetConversation) return;
     const base64 = String(reader.result || "").split(",")[1] || "";
     const content = "JOSHVOICE|" + mime + "|" + base64;
     const { error } = await db.from("messages").insert({
-      conversation_id: currentConversation,
+      conversation_id: targetConversation,
       sender_id: currentUser.id,
       content
     });
