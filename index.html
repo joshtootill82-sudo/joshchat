@@ -947,22 +947,7 @@ async function updateTypingStatus() {
   document.getElementById("chatStatus").textContent = data?.length
     ? (currentContact.display_name || currentContact.username) + " is typing..." : "";
 }
-async function toggleReaction(messageId, emoji) {
-  if (!currentUser) return;
-  const { data: existing, error: findError } = await db.from("message_reactions")
-    .select("reaction").eq("message_id", messageId).eq("user_id", currentUser.id).maybeSingle();
-  if (findError) { alert("Could not update reaction: " + findError.message); return; }
-  let result;
-  if (existing?.reaction === emoji) {
-    result = await db.from("message_reactions").delete().eq("message_id", messageId).eq("user_id", currentUser.id);
-  } else {
-    result = await db.from("message_reactions").upsert({
-      message_id: messageId, user_id: currentUser.id, reaction: emoji
-    }, { onConflict: "message_id,user_id" });
-  }
-  if (result.error) alert("Could not update reaction: " + result.error.message);
-  else await loadMessages();
-}
+
 async function editMessage(messageId, oldContent) {
   const revised = prompt("Edit your message:", oldContent);
   if (revised === null) return;
@@ -1379,11 +1364,8 @@ async function loadMessages() {
 
   box.innerHTML = "";
   const ids = (data || []).map(message => message.id);
-  let reactions = [];
   let receipts = [];
   if (ids.length) {
-    const reactionResult = await db.from("message_reactions").select("message_id,user_id,reaction").in("message_id", ids);
-    reactions = reactionResult.data || [];
     const incoming = (data || []).filter(message => message.sender_id !== currentUser.id);
     const receiptBefore = await db.from("message_receipts").select("message_id,read_at").in("message_id", ids);
     const alreadyRead = new Set((receiptBefore.data || []).filter(r => r.read_at).map(r => r.message_id));
@@ -1400,15 +1382,13 @@ async function loadMessages() {
     receipts = receiptResult.data || [];
   }
   for (const message of (data || [])) {
-    await displayMessage(message,
-      reactions.filter(r => r.message_id === message.id),
-      receipts.find(r => r.message_id === message.id));
+    await displayMessage(message, receipts.find(r => r.message_id === message.id));
   }
 
   box.scrollTop = box.scrollHeight;
 }
 
-async function displayMessage(message, reactions = [], receipt = null) {
+async function displayMessage(message, receipt = null) {
   const box = document.getElementById("messages");
 
   const bubble = document.createElement("div");
@@ -1467,28 +1447,16 @@ async function displayMessage(message, reactions = [], receipt = null) {
     }
   }
 
-  const tools = document.createElement("div");
-  tools.className = "messageTools";
-  const emojiChoices = ["👍","❤️","😂","😮","😢","🔥"];
-  const counts = new Map();
-  reactions.forEach(item => counts.set(item.reaction, (counts.get(item.reaction) || 0) + 1));
-  emojiChoices.forEach(emoji => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = emoji + (counts.get(emoji) ? " " + counts.get(emoji) : "");
-    if (reactions.some(item => item.user_id === currentUser.id && item.reaction === emoji)) button.classList.add("selected");
-    button.title = "React with " + emoji;
-    button.onclick = () => toggleReaction(message.id, emoji);
-    tools.appendChild(button);
-  });
   if (message.sender_id === currentUser.id && message.content && !voiceMatch) {
+    const tools = document.createElement("div");
+    tools.className = "messageTools";
     const edit = document.createElement("button");
     edit.type = "button";
     edit.textContent = "Edit";
     edit.onclick = () => editMessage(message.id, message.content);
     tools.appendChild(edit);
+    bubble.appendChild(tools);
   }
-  if (tools.childElementCount) bubble.appendChild(tools);
 
   const time = document.createElement("div");
   time.className = "messageTime";
@@ -1691,9 +1659,6 @@ function subscribeToMessages() {
         await loadConversations();
       }
     )
-    .on("postgres_changes", { event: "*", schema: "public", table: "message_reactions" }, async () => {
-      await loadMessages();
-    })
     .on("postgres_changes", { event: "*", schema: "public", table: "message_receipts" }, async () => {
       await loadMessages();
     })
