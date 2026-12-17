@@ -1206,12 +1206,19 @@ async function startApp(user) {
 }
 
 async function searchUsers() {
-  const search = document.getElementById("userSearch").value.trim();
+  const rawSearch = document.getElementById("userSearch").value.trim();
   const resultsBox = document.getElementById("searchResults");
 
-  resultsBox.innerHTML = "";
+  resultsBox.replaceChildren();
 
-  if (search.length < 2) return;
+  if (rawSearch.length < 2) return;
+
+  // Keep user input out of PostgREST filter syntax.
+  const search = rawSearch.replace(/[(),.*%_\\\\]/g, " ").replace(/\s+/g, " ").trim();
+  if (search.length < 2) {
+    resultsBox.textContent = "Please use at least 2 letters or numbers.";
+    return;
+  }
 
   const { data, error } = await db
     .from("profiles")
@@ -1250,7 +1257,7 @@ async function searchUsers() {
     item.appendChild(username);
 
     item.onclick = async () => {
-      resultsBox.innerHTML = "";
+      resultsBox.replaceChildren();
       document.getElementById("userSearch").value = "";
       await openChat(person);
     };
@@ -2191,7 +2198,7 @@ async function loadMessages() {
     .order("created_at", { ascending: true });
 
   if (error) {
-    box.innerHTML = "Could not load messages: " + error.message;
+    box.textContent = "Could not load messages: " + error.message;
     return;
   }
 
