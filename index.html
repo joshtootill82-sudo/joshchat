@@ -1424,6 +1424,20 @@ function subscribeToMessages() {
         await loadConversations();
       }
     )
+    .on(
+      "postgres_changes",
+      {
+        event: "DELETE",
+        schema: "public",
+        table: "conversations"
+      },
+      async payload => {
+        if (payload.old?.id === currentConversation) {
+          resetOpenChat();
+          await loadConversations();
+        }
+      }
+    )
     .subscribe();
 }
 
