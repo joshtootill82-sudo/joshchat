@@ -13,6 +13,8 @@
 }
 
 body {
+  --accent: #8b5cf6;
+  --chat-wall: #0b141a;
   margin: 0;
   font-family: Arial, sans-serif;
   background: #111b21;
@@ -196,7 +198,7 @@ h1 {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #0b141a;
+  background: var(--chat-wall);
 }
 
 .chatHeader {
@@ -227,10 +229,20 @@ h1 {
   background: #c03950;
 }
 
-.dangerButton:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
+
+.chatStatus { color:#a78bfa; font-size:12px; min-height:15px; margin-top:3px; }
+.chatHeaderInfo { min-width:0; flex:1; }
+.themeSelect { max-width:115px; border:1px solid #4a5d67; border-radius:7px; padding:7px; color:white; background:#374750; }
+.messageTools { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:8px; }
+.messageTools button { border:0; border-radius:6px; padding:4px 6px; background:rgba(255,255,255,.12); color:#eee; font-size:13px; }
+.messageTools button:hover { background:rgba(255,255,255,.24); }
+.messageTools button.selected { background:#8b5cf6; }
+.messageEdited { color:#d7c8ff; font-size:10px; margin-left:5px; }
+.messageAudio { display:block; max-width:260px; width:100%; margin-top:6px; }
+.voiceButton { flex-shrink:0; height:44px; min-width:44px; border:0; border-radius:10px; background:#374750; color:white; font-size:19px; }
+.voiceButton.recording { background:#b83250; }
+.voiceButton:disabled { opacity:.55; }
+
 
 #messages {
   flex: 1;
@@ -251,7 +263,7 @@ h1 {
 }
 
 .message.mine {
-  background: #633bb4;
+  background: var(--accent);
   align-self: flex-end;
 }
 
@@ -481,7 +493,9 @@ h1 {
     <div id="chatHeader" class="chatHeader hidden">
       <button class="smallButton backButton hidden" onclick="closeChat()">←</button>
       <div class="avatar" id="chatAvatar">?</div>
-      <h3 id="chatName">Chat</h3>
+      <div class="chatHeaderInfo"><h3 id="chatName">Chat</h3><div id="chatStatus" class="chatStatus"></div></div>
+      <select id="themeSelect" class="themeSelect" title="Chat theme" onchange="changeTheme(this.value)"><option value="purple">Purple</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="rose">Rose</option></select>
+      <select id="wallpaperSelect" class="themeSelect" title="Chat background" onchange="changeWallpaper(this.value)"><option value="plain">Plain</option><option value="night">Night</option><option value="lavender">Lavender</option><option value="dusk">Dusk</option></select>
       <button id="deleteChatButton" class="dangerButton" onclick="deleteCurrentChat()">Delete chat</button>
     </div>
 
@@ -495,6 +509,7 @@ h1 {
     <div id="messages" class="hidden"></div>
 
     <div id="sendArea" class="sendArea hidden">
+      <button id="voiceButton" class="voiceButton" title="Record voice message" onclick="toggleVoiceRecording()">🎙️</button>
       <label class="attachButton" for="attachmentInput" title="Attach a picture or file">📎</label>
       <input
         id="attachmentInput"
@@ -508,6 +523,8 @@ h1 {
         class="messageInput"
         placeholder="Type a message..."
         onkeydown="if(event.key === 'Enter') sendMessage()"
+        oninput="handleTyping()"
+        onblur="stopTyping()"
       >
       <button id="sendButton" class="sendButton" onclick="sendMessage()">Send</button>
     </div>
@@ -531,7 +548,22 @@ let currentConversation = null;
 let currentContact = null;
 let messageSubscription = null;
 let conversationRefreshTimer = null;
+
 let selectedAttachment = null;
+let typingTimer = null;
+let typingActive = false;
+let voiceRecorder = null;
+let voiceStream = null;
+let voiceChunks = [];
+let voiceLimitTimer = null;
+const CHAT_THEMES = { purple:"#8b5cf6", ocean:"#0ea5e9", forest:"#16a34a", rose:"#e879a8" };
+const CHAT_WALLPAPERS = {
+  plain:"#0b141a",
+  night:"linear-gradient(135deg,#080d18,#172033)",
+  lavender:"linear-gradient(135deg,#171126,#282044)",
+  dusk:"linear-gradient(135deg,#21152a,#39243b)"
+};
+
 
 const ATTACHMENT_BUCKET = "chat-attachments";
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
@@ -775,6 +807,7 @@ async function logout() {
 
 async function startApp(user) {
   currentUser = user;
+  applySavedTheme();
 
   const { data: profile, error } = await db
     .from("profiles")
@@ -850,6 +883,145 @@ async function searchUsers() {
 
     resultsBox.appendChild(item);
   });
+}
+
+
+function applySavedTheme() {
+  const theme = localStorage.getItem("joshchat-theme") || "purple";
+  const wallpaper = localStorage.getItem("joshchat-wallpaper") || "plain";
+  document.documentElement.style.setProperty("--accent", CHAT_THEMES[theme] || CHAT_THEMES.purple);
+  document.documentElement.style.setProperty("--chat-wall", CHAT_WALLPAPERS[wallpaper] || CHAT_WALLPAPERS.plain);
+}
+function changeTheme(value) {
+  localStorage.setItem("joshchat-theme", value);
+  applySavedTheme();
+}
+function changeWallpaper(value) {
+  localStorage.setItem("joshchat-wallpaper", value);
+  applySavedTheme();
+}
+function handleTyping() {
+  if (!currentConversation || !currentUser) return;
+  if (!typingActive) {
+    typingActive = true;
+    setTypingStatus(true);
+  }
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(stopTyping, 2200);
+}
+async function setTypingStatus(isTyping) {
+  if (!currentConversation || !currentUser) return;
+  const { error } = await db.from("typing_status").upsert({
+    conversation_id: currentConversation,
+    user_id: currentUser.id,
+    is_typing: isTyping,
+    updated_at: new Date().toISOString()
+  }, { onConflict: "conversation_id,user_id" });
+  if (error) console.warn("Typing status update failed:", error.message);
+}
+function stopTyping() {
+  clearTimeout(typingTimer);
+  typingTimer = null;
+  if (typingActive) {
+    typingActive = false;
+    setTypingStatus(false);
+  }
+}
+async function updateTypingStatus() {
+  if (!currentConversation || !currentContact) return;
+  const cutoff = new Date(Date.now() - 7000).toISOString();
+  const { data } = await db.from("typing_status")
+    .select("user_id,is_typing,updated_at")
+    .eq("conversation_id", currentConversation)
+    .neq("user_id", currentUser.id)
+    .eq("is_typing", true)
+    .gte("updated_at", cutoff)
+    .limit(1);
+  document.getElementById("chatStatus").textContent = data?.length
+    ? (currentContact.display_name || currentContact.username) + " is typing..." : "";
+}
+async function toggleReaction(messageId, emoji) {
+  if (!currentUser) return;
+  const { data: existing, error: findError } = await db.from("message_reactions")
+    .select("reaction").eq("message_id", messageId).eq("user_id", currentUser.id).maybeSingle();
+  if (findError) { alert("Could not update reaction: " + findError.message); return; }
+  let result;
+  if (existing?.reaction === emoji) {
+    result = await db.from("message_reactions").delete().eq("message_id", messageId).eq("user_id", currentUser.id);
+  } else {
+    result = await db.from("message_reactions").upsert({
+      message_id: messageId, user_id: currentUser.id, reaction: emoji
+    }, { onConflict: "message_id,user_id" });
+  }
+  if (result.error) alert("Could not update reaction: " + result.error.message);
+  else await loadMessages();
+}
+async function editMessage(messageId, oldContent) {
+  const revised = prompt("Edit your message:", oldContent);
+  if (revised === null) return;
+  const content = revised.trim();
+  if (!content) { alert("A message cannot be empty."); return; }
+  const { error } = await db.from("messages")
+    .update({ content, edited_at: new Date().toISOString() })
+    .eq("id", messageId).eq("sender_id", currentUser.id);
+  if (error) alert("Could not edit message: " + error.message);
+  else await loadMessages();
+}
+function toggleVoiceRecording() {
+  if (voiceRecorder && voiceRecorder.state === "recording") {
+    voiceRecorder.stop();
+    return;
+  }
+  if (!currentConversation || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    alert("Voice recording is not available in this browser or chat.");
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+    voiceStream = stream;
+    voiceChunks = [];
+    const types = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
+    const mime = types.find(type => MediaRecorder.isTypeSupported(type));
+    voiceRecorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
+    voiceRecorder.ondataavailable = event => { if (event.data?.size) voiceChunks.push(event.data); };
+    voiceRecorder.onstop = finishVoiceRecording;
+    voiceRecorder.start();
+    const button = document.getElementById("voiceButton");
+    button.classList.add("recording");
+    button.textContent = "⏹";
+    button.title = "Stop recording (30 second maximum)";
+    voiceLimitTimer = setTimeout(() => {
+      if (voiceRecorder?.state === "recording") voiceRecorder.stop();
+    }, 30000);
+  }).catch(error => alert("Microphone access failed: " + error.message));
+}
+async function finishVoiceRecording() {
+  clearTimeout(voiceLimitTimer);
+  const button = document.getElementById("voiceButton");
+  button.classList.remove("recording");
+  button.textContent = "🎙️";
+  button.title = "Record voice message";
+  if (voiceStream) voiceStream.getTracks().forEach(track => track.stop());
+  voiceStream = null;
+  const recorder = voiceRecorder;
+  voiceRecorder = null;
+  const mime = (recorder?.mimeType || "audio/webm").split(";")[0];
+  const blob = new Blob(voiceChunks, { type: mime });
+  voiceChunks = [];
+  if (!blob.size) return;
+  if (blob.size > 600000) { alert("That voice message is too large. Please record a shorter one."); return; }
+  const reader = new FileReader();
+  reader.onloadend = async () => {
+    const base64 = String(reader.result || "").split(",")[1] || "";
+    const content = "JOSHVOICE|" + mime + "|" + base64;
+    const { error } = await db.from("messages").insert({
+      conversation_id: currentConversation,
+      sender_id: currentUser.id,
+      content
+    });
+    if (error) alert("Voice message could not be sent: " + error.message);
+    else { await loadMessages(); await loadConversations(); }
+  };
+  reader.readAsDataURL(blob);
 }
 
 async function loadConversations() {
@@ -929,10 +1101,19 @@ async function loadConversations() {
 
   const { data: allMessages } = await db
     .from("messages")
-    .select("conversation_id, content, created_at, sender_id, attachment_name")
+    .select("id, conversation_id, content, created_at, sender_id, attachment_name")
     .in("conversation_id", ids)
     .order("created_at", { ascending: false });
 
+
+  const incomingIds = (allMessages || []).filter(m => m.sender_id !== currentUser.id).map(m => ({
+    message_id: m.id, user_id: currentUser.id, delivered_at: new Date().toISOString()
+  }));
+  if (incomingIds.length) {
+    const { error: receiptError } = await db.from("message_receipts")
+      .upsert(incomingIds, { onConflict: "message_id,user_id" });
+    if (receiptError) console.warn("Delivery receipts unavailable:", receiptError.message);
+  }
   const latestByConversation = new Map();
 
   (allMessages || []).forEach(message => {
@@ -1046,17 +1227,22 @@ async function openChat(otherUser) {
 
   document.getElementById("chatName").textContent =
     otherUser.display_name || otherUser.username;
+  document.getElementById("chatStatus").textContent = "";
+  document.getElementById("themeSelect").value = localStorage.getItem("joshchat-theme") || "purple";
+  document.getElementById("wallpaperSelect").value = localStorage.getItem("joshchat-wallpaper") || "plain";
 
   setAvatar(document.getElementById("chatAvatar"), otherUser);
 
   await loadMessages();
   subscribeToMessages();
+  await updateTypingStatus();
   await loadConversations();
 
   document.getElementById("messageInput").focus();
 }
 
 function closeChat() {
+  stopTyping();
   document.getElementById("app").classList.remove("chatOpen");
 }
 
@@ -1073,6 +1259,7 @@ function resetOpenChat() {
   document.getElementById("chatHeader").classList.add("hidden");
   document.getElementById("messages").classList.add("hidden");
   document.getElementById("messages").innerHTML = "";
+  document.getElementById("chatStatus").textContent = "";
   document.getElementById("sendArea").classList.add("hidden");
   document.getElementById("attachmentPreview").classList.add("hidden");
   document.getElementById("welcome").classList.remove("hidden");
@@ -1164,15 +1351,34 @@ async function loadMessages() {
   }
 
   box.innerHTML = "";
-
+  const ids = (data || []).map(message => message.id);
+  let reactions = [];
+  let receipts = [];
+  if (ids.length) {
+    const reactionResult = await db.from("message_reactions").select("message_id,user_id,reaction").in("message_id", ids);
+    reactions = reactionResult.data || [];
+    const incoming = (data || []).filter(message => message.sender_id !== currentUser.id);
+    if (incoming.length) {
+      const now = new Date().toISOString();
+      const readRows = incoming.map(message => ({
+        message_id: message.id, user_id: currentUser.id, delivered_at: now, read_at: now
+      }));
+      const { error: readError } = await db.from("message_receipts").upsert(readRows, { onConflict: "message_id,user_id" });
+      if (readError) console.warn("Read receipts unavailable:", readError.message);
+    }
+    const receiptResult = await db.from("message_receipts").select("message_id,delivered_at,read_at").in("message_id", ids);
+    receipts = receiptResult.data || [];
+  }
   for (const message of (data || [])) {
-    await displayMessage(message);
+    await displayMessage(message,
+      reactions.filter(r => r.message_id === message.id),
+      receipts.find(r => r.message_id === message.id));
   }
 
   box.scrollTop = box.scrollHeight;
 }
 
-async function displayMessage(message) {
+async function displayMessage(message, reactions = [], receipt = null) {
   const box = document.getElementById("messages");
 
   const bubble = document.createElement("div");
@@ -1182,7 +1388,15 @@ async function displayMessage(message) {
     bubble.classList.add("mine");
   }
 
-  if (message.content) {
+  const voiceMatch = (message.content || "").match(/^JOSHVOICE\|([^|]+)\|([A-Za-z0-9+/=]+)$/);
+  if (voiceMatch) {
+    const audio = document.createElement("audio");
+    audio.className = "messageAudio";
+    audio.controls = true;
+    audio.preload = "none";
+    audio.src = "data:" + voiceMatch[1] + ";base64," + voiceMatch[2];
+    bubble.appendChild(audio);
+  } else if (message.content) {
     const content = document.createElement("div");
     content.textContent = message.content;
     bubble.appendChild(content);
@@ -1223,6 +1437,29 @@ async function displayMessage(message) {
     }
   }
 
+  const tools = document.createElement("div");
+  tools.className = "messageTools";
+  const emojiChoices = ["👍","❤️","😂","😮","😢","🔥"];
+  const counts = new Map();
+  reactions.forEach(item => counts.set(item.reaction, (counts.get(item.reaction) || 0) + 1));
+  emojiChoices.forEach(emoji => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = emoji + (counts.get(emoji) ? " " + counts.get(emoji) : "");
+    if (reactions.some(item => item.user_id === currentUser.id && item.reaction === emoji)) button.classList.add("selected");
+    button.title = "React with " + emoji;
+    button.onclick = () => toggleReaction(message.id, emoji);
+    tools.appendChild(button);
+  });
+  if (message.sender_id === currentUser.id && message.content && !voiceMatch) {
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "Edit";
+    edit.onclick = () => editMessage(message.id, message.content);
+    tools.appendChild(edit);
+  }
+  if (tools.childElementCount) bubble.appendChild(tools);
+
   const time = document.createElement("div");
   time.className = "messageTime";
   time.textContent = new Date(
@@ -1233,6 +1470,18 @@ async function displayMessage(message) {
   });
 
   bubble.appendChild(time);
+  if (message.edited_at) {
+    const edited = document.createElement("span");
+    edited.className = "messageEdited";
+    edited.textContent = "edited";
+    time.appendChild(edited);
+  }
+  if (message.sender_id === currentUser.id) {
+    const status = document.createElement("span");
+    status.textContent = "  " + (receipt?.read_at ? "✓✓ Read" : receipt?.delivered_at ? "✓✓ Delivered" : "✓ Sent");
+    status.style.color = receipt?.read_at ? "#c4b5fd" : "#c5c5c5";
+    time.appendChild(status);
+  }
 
   box.appendChild(bubble);
   box.scrollTop = box.scrollHeight;
@@ -1397,6 +1646,15 @@ function subscribeToMessages() {
         await loadConversations();
       }
     )
+    .on("postgres_changes", { event: "*", schema: "public", table: "message_reactions" }, async () => {
+      await loadMessages();
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "message_receipts" }, async () => {
+      await loadMessages();
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "typing_status", filter: "conversation_id=eq." + currentConversation }, async () => {
+      await updateTypingStatus();
+    })
     .on(
       "postgres_changes",
       {
