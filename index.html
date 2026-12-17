@@ -239,6 +239,69 @@ h1 {
   gap: 10px;
   padding: 12px;
   background: #202c33;
+  align-items: center;
+}
+
+.attachButton {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: #374750;
+  color: white;
+  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.attachButton:hover { background: #4a5d67; }
+
+.attachmentPreview {
+  padding: 8px 12px;
+  margin: 0 12px;
+  border-radius: 8px;
+  background: #26343b;
+  color: #d7c8ff;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.attachmentPreview.hidden { display: none; }
+
+.messageImage {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 300px;
+  object-fit: contain;
+  border-radius: 8px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+
+.attachmentLink {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.12);
+  color: white;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.attachmentLink:hover { background: rgba(255,255,255,0.2); }
+
+.attachmentSize {
+  display: block;
+  color: #d0c5df;
+  font-size: 11px;
+  margin-top: 3px;
 }
 
 .messageInput {
@@ -387,14 +450,23 @@ h1 {
     <div id="messages" class="hidden"></div>
 
     <div id="sendArea" class="sendArea hidden">
+      <label class="attachButton" for="attachmentInput" title="Attach a picture or file">📎</label>
+      <input
+        id="attachmentInput"
+        type="file"
+        class="hidden"
+        accept="image/*,.pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+        onchange="handleAttachmentSelection()"
+      >
       <input
         id="messageInput"
         class="messageInput"
         placeholder="Type a message..."
         onkeydown="if(event.key === 'Enter') sendMessage()"
       >
-      <button class="sendButton" onclick="sendMessage()">Send</button>
+      <button id="sendButton" class="sendButton" onclick="sendMessage()">Send</button>
     </div>
+    <div id="attachmentPreview" class="attachmentPreview hidden"></div>
   </div>
 
 </div>
@@ -414,6 +486,25 @@ let currentConversation = null;
 let currentContact = null;
 let messageSubscription = null;
 let conversationRefreshTimer = null;
+let selectedAttachment = null;
+
+const ATTACHMENT_BUCKET = "chat-attachments";
+const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
+
+const ALLOWED_ATTACHMENT_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+]);
 
 function showRegister() {
   document.getElementById("loginForm").classList.add("hidden");
@@ -741,9 +832,11 @@ async function loadConversations() {
     preview.className = "contactPreview";
 
     if (contact.latest) {
-      preview.textContent =
-        (contact.latest.sender_id === currentUser.id ? "You: " : "") +
-        contact.latest.content;
+      const prefix = contact.latest.sender_id === currentUser.id ? "You: " : "";
+      preview.textContent = prefix + (
+        contact.latest.content ||
+        (contact.latest.attachment_name ? "📎 " + contact.latest.attachment_name : "Attachment")
+      );
     } else {
       preview.textContent = "Start a conversation";
     }
@@ -834,14 +927,14 @@ async function loadMessages() {
 
   box.innerHTML = "";
 
-  (data || []).forEach(message => {
-    displayMessage(message);
-  });
+  for (const message of (data || [])) {
+    await displayMessage(message);
+  }
 
   box.scrollTop = box.scrollHeight;
 }
 
-function displayMessage(message) {
+async function displayMessage(message) {
   const box = document.getElementById("messages");
 
   const bubble = document.createElement("div");
@@ -851,8 +944,46 @@ function displayMessage(message) {
     bubble.classList.add("mine");
   }
 
-  const content = document.createElement("div");
-  content.textContent = message.content;
+  if (message.content) {
+    const content = document.createElement("div");
+    content.textContent = message.content;
+    bubble.appendChild(content);
+  }
+
+  if (message.attachment_path) {
+    const { data: signedFile, error: signedError } = await db.storage
+      .from(ATTACHMENT_BUCKET)
+      .createSignedUrl(message.attachment_path, 60 * 60);
+
+    if (signedError || !signedFile?.signedUrl) {
+      const unavailable = document.createElement("div");
+      unavailable.textContent = "📎 " + (message.attachment_name || "Attachment") + " (unavailable)";
+      bubble.appendChild(unavailable);
+    } else if ((message.attachment_type || "").startsWith("image/")) {
+      const image = document.createElement("img");
+      image.className = "messageImage";
+      image.src = signedFile.signedUrl;
+      image.alt = message.attachment_name || "Shared image";
+      image.loading = "lazy";
+      image.onclick = () => window.open(signedFile.signedUrl, "_blank", "noopener");
+      bubble.appendChild(image);
+    } else {
+      const link = document.createElement("a");
+      link.className = "attachmentLink";
+      link.href = signedFile.signedUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.download = message.attachment_name || "download";
+      link.textContent = "📎 " + (message.attachment_name || "Download attachment");
+
+      const size = document.createElement("span");
+      size.className = "attachmentSize";
+      size.textContent = formatFileSize(message.attachment_size || 0);
+
+      link.appendChild(size);
+      bubble.appendChild(link);
+    }
+  }
 
   const time = document.createElement("div");
   time.className = "messageTime";
@@ -870,35 +1001,142 @@ function displayMessage(message) {
   box.scrollTop = box.scrollHeight;
 }
 
-async function sendMessage() {
-  const input = document.getElementById("messageInput");
-  const content = input.value.trim();
+function formatFileSize(bytes) {
+  if (!bytes) return "0 B";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
 
-  if (!content || !currentConversation) return;
+function handleAttachmentSelection() {
+  const input = document.getElementById("attachmentInput");
+  const preview = document.getElementById("attachmentPreview");
+  const file = input.files && input.files[0];
 
-  input.disabled = true;
-
-  const { error } = await db
-    .from("messages")
-    .insert({
-      conversation_id: currentConversation,
-      sender_id: currentUser.id,
-      content: content
-    });
-
-  input.disabled = false;
-
-  if (error) {
-    alert("Message could not be sent: " + error.message);
+  if (!file) {
+    selectedAttachment = null;
+    preview.classList.add("hidden");
+    preview.textContent = "";
     return;
   }
 
-  input.value = "";
+  if (file.size > MAX_ATTACHMENT_SIZE) {
+    alert("That file is too large. The maximum size is 10 MB.");
+    input.value = "";
+    selectedAttachment = null;
+    preview.classList.add("hidden");
+    return;
+  }
 
-  await loadMessages();
-  await loadConversations();
+  if (!ALLOWED_ATTACHMENT_TYPES.has(file.type)) {
+    alert("That file type is not supported. Try an image, PDF, text, Word, Excel or PowerPoint file.");
+    input.value = "";
+    selectedAttachment = null;
+    preview.classList.add("hidden");
+    return;
+  }
 
-  input.focus();
+  selectedAttachment = file;
+  preview.textContent = "";
+
+  const fileLabel = document.createElement("span");
+  fileLabel.textContent = "📎 " + file.name + " (" + formatFileSize(file.size) + ")";
+
+  const removeButton = document.createElement("button");
+  removeButton.className = "smallButton";
+  removeButton.type = "button";
+  removeButton.textContent = "Remove";
+  removeButton.onclick = clearSelectedAttachment;
+
+  preview.appendChild(fileLabel);
+  preview.appendChild(removeButton);
+  preview.classList.remove("hidden");
+}
+
+function clearSelectedAttachment() {
+  selectedAttachment = null;
+  document.getElementById("attachmentInput").value = "";
+  const preview = document.getElementById("attachmentPreview");
+  preview.textContent = "";
+  preview.classList.add("hidden");
+}
+
+async function sendMessage() {
+  const input = document.getElementById("messageInput");
+  const sendButton = document.getElementById("sendButton");
+  const content = input.value.trim();
+  const file = selectedAttachment;
+
+  if ((!content && !file) || !currentConversation || !currentUser) return;
+
+  input.disabled = true;
+  sendButton.disabled = true;
+  sendButton.textContent = "Sending...";
+
+  let uploadedPath = null;
+
+  try {
+    let attachment = {};
+
+    if (file) {
+      const safeName = file.name
+        .replace(/[^a-zA-Z0-9._-]/g, "_")
+        .slice(-100) || "attachment";
+
+      uploadedPath =
+        currentConversation + "/" +
+        currentUser.id + "/" +
+        crypto.randomUUID() + "-" + safeName;
+
+      const { error: uploadError } = await db.storage
+        .from(ATTACHMENT_BUCKET)
+        .upload(uploadedPath, file, {
+          contentType: file.type,
+          cacheControl: "3600",
+          upsert: false
+        });
+
+      if (uploadError) {
+        throw new Error("File upload failed: " + uploadError.message);
+      }
+
+      attachment = {
+        attachment_path: uploadedPath,
+        attachment_name: file.name,
+        attachment_type: file.type,
+        attachment_size: file.size
+      };
+    }
+
+    const { error } = await db
+      .from("messages")
+      .insert({
+        conversation_id: currentConversation,
+        sender_id: currentUser.id,
+        content: content,
+        ...attachment
+      });
+
+    if (error) {
+      if (uploadedPath) {
+        await db.storage.from(ATTACHMENT_BUCKET).remove([uploadedPath]);
+      }
+      throw new Error("Message could not be sent: " + error.message);
+    }
+
+    input.value = "";
+    clearSelectedAttachment();
+
+    await loadMessages();
+    await loadConversations();
+  } catch (error) {
+    alert(error.message || "The message could not be sent.");
+  } finally {
+    input.disabled = false;
+    sendButton.disabled = false;
+    sendButton.textContent = "Send";
+    input.focus();
+  }
 }
 
 function subscribeToMessages() {
