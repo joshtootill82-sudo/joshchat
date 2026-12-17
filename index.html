@@ -1008,37 +1008,10 @@ async function loadConversations() {
     name.textContent = contact.profile.display_name ||
       contact.profile.username;
 
-    const preview = document.createElement("div");
-    preview.className = "contactPreview";
-
-    if (contact.latest) {
-      const prefix = contact.latest.sender_id === currentUser.id ? "You: " : "";
-      preview.textContent = prefix + (
-        contact.latest.content ||
-        (contact.latest.attachment_name ? "📎 " + contact.latest.attachment_name : "Attachment")
-      );
-    } else {
-      preview.textContent = "Start a conversation";
-    }
-
-    const time = document.createElement("div");
-    time.className = "contactTime";
-
-    if (contact.latest) {
-      time.textContent = new Date(
-        contact.latest.created_at
-      ).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit"
-      });
-    }
-
     info.appendChild(name);
-    info.appendChild(preview);
 
     row.appendChild(avatar);
     row.appendChild(info);
-    row.appendChild(time);
 
     row.onclick = () => openChat(contact.profile);
 
