@@ -1159,6 +1159,7 @@ async function logout() {
 
 async function startApp(user) {
   currentUser = user;
+  encryptionIdentityPromise = null;
   applySavedTheme();
 
   const { data: profile, error } = await db
@@ -1174,6 +1175,11 @@ async function startApp(user) {
   }
 
   currentProfile = await resolveAvatarUrl(profile);
+  try {
+    await getLocalEncryptionIdentity();
+  } catch (encryptionError) {
+    console.warn("JoshChat encryption setup is not ready:", encryptionError);
+  }
   updateMyProfileDisplay();
 
   document.getElementById("authScreen").style.display = "none";
