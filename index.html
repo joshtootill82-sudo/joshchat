@@ -158,6 +158,14 @@ h1 {
   justify-content: center;
   font-size: 19px;
   font-weight: bold;
+  overflow: hidden;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .contactInfo {
@@ -413,7 +421,23 @@ h1 {
   <div class="sidebar">
     <div class="sidebarHeader">
       <h2>JoshChat</h2>
-      <button class="smallButton" onclick="logout()">Log out</button>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button class="smallButton" onclick="toggleProfilePanel()">My profile</button>
+        <button class="smallButton" onclick="logout()">Log out</button>
+      </div>
+    </div>
+    <div id="profilePanel" class="hidden" style="padding:14px;background:#202c33;border-bottom:1px solid #34434b;">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+        <div class="avatar" id="myAvatar">?</div>
+        <div>
+          <strong id="myProfileName">My profile</strong>
+          <div style="color:#aebac1;font-size:12px;">Your profile picture</div>
+        </div>
+      </div>
+      <input id="avatarInput" type="file" class="hidden" accept="image/jpeg,image/png,image/webp,image/gif" onchange="uploadAvatar()">
+      <button class="smallButton" onclick="document.getElementById('avatarInput').click()">Change picture</button>
+      <button id="removeAvatarButton" class="smallButton" onclick="removeAvatar()">Remove</button>
+      <div id="avatarStatus" style="font-size:12px;color:#c4b5fd;margin-top:8px;"></div>
     </div>
 
     <div style="padding:12px;">
@@ -505,6 +529,126 @@ const ALLOWED_ATTACHMENT_TYPES = new Set([
   "application/vnd.ms-powerpoint",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 ]);
+
+const AVATAR_BUCKET = "profile-avatars";
+const MAX_AVATAR_SIZE = 5 * 1024 * 1024;
+const ALLOWED_AVATAR_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+function createAvatar(profile) {
+  const avatar = document.createElement("div");
+  avatar.className = "avatar";
+  setAvatar(avatar, profile);
+  return avatar;
+}
+
+function setAvatar(element, profile) {
+  element.replaceChildren();
+  const name = profile?.display_name || profile?.username || "?";
+  if (profile?.avatar_url) {
+    const image = document.createElement("img");
+    image.src = profile.avatar_url;
+    image.alt = name + " profile picture";
+    image.loading = "lazy";
+    image.onerror = () => {
+      image.remove();
+      element.textContent = name.charAt(0).toUpperCase();
+    };
+    element.appendChild(image);
+  } else {
+    element.textContent = name.charAt(0).toUpperCase();
+  }
+}
+
+function updateMyProfileDisplay() {
+  if (!currentProfile) return;
+  setAvatar(document.getElementById("myAvatar"), currentProfile);
+  document.getElementById("myProfileName").textContent =
+    currentProfile.display_name || currentProfile.username || "My profile";
+  document.getElementById("removeAvatarButton").style.display =
+    currentProfile.avatar_url ? "inline-block" : "none";
+}
+
+function toggleProfilePanel() {
+  document.getElementById("profilePanel").classList.toggle("hidden");
+}
+
+async function uploadAvatar() {
+  const input = document.getElementById("avatarInput");
+  const status = document.getElementById("avatarStatus");
+  const file = input.files?.[0];
+  if (!file || !currentUser || !currentProfile) return;
+
+  if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+    status.textContent = "Please choose a JPG, PNG, GIF or WebP image.";
+    input.value = "";
+    return;
+  }
+  if (file.size > MAX_AVATAR_SIZE) {
+    status.textContent = "That image is too large. Maximum size is 5 MB.";
+    input.value = "";
+    return;
+  }
+
+  status.textContent = "Uploading picture...";
+  const extension = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" })[file.type];
+  const path = currentUser.id + "/" + crypto.randomUUID() + "." + extension;
+
+  const { error: uploadError } = await db.storage
+    .from(AVATAR_BUCKET)
+    .upload(path, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+
+  if (uploadError) {
+    status.textContent = "Upload failed: " + uploadError.message;
+    input.value = "";
+    return;
+  }
+
+  const { data: publicData } = db.storage.from(AVATAR_BUCKET).getPublicUrl(path);
+  const { data: updatedProfile, error: updateError } = await db
+    .from("profiles")
+    .update({ avatar_url: publicData.publicUrl })
+    .eq("id", currentUser.id)
+    .select("id, username, display_name, avatar_url")
+    .single();
+
+  if (updateError || !updatedProfile) {
+    await db.storage.from(AVATAR_BUCKET).remove([path]);
+    status.textContent = "Could not save your profile picture: " + (updateError?.message || "Unknown error");
+    input.value = "";
+    return;
+  }
+
+  currentProfile = updatedProfile;
+  status.textContent = "Profile picture updated!";
+  input.value = "";
+  updateMyProfileDisplay();
+  await loadConversations();
+  if (currentContact?.id === currentUser.id) {
+    setAvatar(document.getElementById("chatAvatar"), currentProfile);
+  }
+}
+
+async function removeAvatar() {
+  if (!currentUser || !currentProfile?.avatar_url) return;
+  const status = document.getElementById("avatarStatus");
+  status.textContent = "Removing picture...";
+  const { data: updatedProfile, error } = await db
+    .from("profiles")
+    .update({ avatar_url: null })
+    .eq("id", currentUser.id)
+    .select("id, username, display_name, avatar_url")
+    .single();
+
+  if (error || !updatedProfile) {
+    status.textContent = "Could not remove picture: " + (error?.message || "Unknown error");
+    return;
+  }
+
+  currentProfile = updatedProfile;
+  status.textContent = "Profile picture removed.";
+  updateMyProfileDisplay();
+  await loadConversations();
+}
 
 function showRegister() {
   document.getElementById("loginForm").classList.add("hidden");
@@ -615,6 +759,7 @@ async function startApp(user) {
   }
 
   currentProfile = profile;
+  updateMyProfileDisplay();
 
   document.getElementById("authScreen").style.display = "none";
   document.getElementById("app").style.display = "flex";
@@ -633,7 +778,7 @@ async function searchUsers() {
 
   const { data, error } = await db
     .from("profiles")
-    .select("id, username, display_name")
+    .select("id, username, display_name, avatar_url")
     .or(`username.ilike.%${search}%,display_name.ilike.%${search}%`)
     .neq("id", currentUser.id)
     .limit(10);
@@ -736,7 +881,7 @@ async function loadConversations() {
 
   const { data: profiles, error: profilesError } = await db
     .from("profiles")
-    .select("id, username, display_name")
+    .select("id, username, display_name, avatar_url")
     .in("id", otherUserIds);
 
   if (profilesError) {
@@ -815,10 +960,7 @@ async function loadConversations() {
       row.classList.add("active");
     }
 
-    const avatar = document.createElement("div");
-    avatar.className = "avatar";
-    avatar.textContent = (contact.profile.display_name ||
-      contact.profile.username || "?").charAt(0).toUpperCase();
+    const avatar = createAvatar(contact.profile);
 
     const info = document.createElement("div");
     info.className = "contactInfo";
@@ -894,9 +1036,7 @@ async function openChat(otherUser) {
   document.getElementById("chatName").textContent =
     otherUser.display_name || otherUser.username;
 
-  document.getElementById("chatAvatar").textContent =
-    (otherUser.display_name || otherUser.username || "?")
-      .charAt(0).toUpperCase();
+  setAvatar(document.getElementById("chatAvatar"), otherUser);
 
   await loadMessages();
   subscribeToMessages();
