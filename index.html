@@ -232,6 +232,31 @@ h1 {
 
 .chatStatus { color:#a78bfa; font-size:12px; min-height:15px; margin-top:3px; }
 .chatHeaderInfo { min-width:0; flex:1; }
+
+.callBar { display:flex; justify-content:flex-end; gap:9px; padding:8px 14px; background:#17232b; border-bottom:1px solid #293943; }
+.callBar button { border:0; border-radius:9px; padding:9px 14px; color:white; background:#374750; font-weight:700; cursor:pointer; }
+.callBar button:hover { background:#52636d; }
+.callBar .videoCallButton { background:#6d4ac7; }
+.callBar .videoCallButton:hover { background:#805ee0; }
+.callOverlay { position:fixed; inset:0; z-index:9999; display:flex; align-items:center; justify-content:center; padding:18px; background:rgba(3,8,14,.88); }
+.callOverlay.hidden { display:none; }
+.callPanel { width:min(680px,100%); max-height:94dvh; overflow:auto; padding:22px; border:1px solid #465461; border-radius:18px; background:#17232b; color:white; text-align:center; box-shadow:0 20px 70px rgba(0,0,0,.45); }
+.callPanel h2 { margin:0 0 8px; }
+.callStatus { color:#c4b5fd; margin:0 0 18px; min-height:20px; }
+.callVideos { position:relative; display:flex; align-items:center; justify-content:center; min-height:180px; gap:12px; }
+.callVideos video { width:100%; max-height: min(52vh,390px); object-fit:cover; border-radius:12px; background:#080d12; }
+#localCallVideo { position:absolute; right:10px; bottom:10px; width:clamp(100px,24%,170px); max-height:130px; border:2px solid #a78bfa; }
+.callActions { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin-top:18px; }
+.callActions button { border:0; border-radius:999px; padding:12px 18px; color:white; background:#475569; font-weight:700; cursor:pointer; }
+.callActions .acceptCallButton { background:#16834a; }
+.callActions .endCallButton, .callActions .declineCallButton { background:#b83248; }
+@media (max-width:650px) {
+  .callBar { justify-content:stretch; }
+  .callBar button { flex:1; }
+  .callPanel { padding:16px; }
+  .callVideos { min-height:150px; }
+}
+
 .themeSelect { max-width:115px; border:1px solid #4a5d67; border-radius:7px; padding:7px; color:white; background:#374750; }
 .messageTools { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:8px; }
 .messageTools button { border:0; border-radius:6px; padding:4px 6px; background:rgba(255,255,255,.12); color:#eee; font-size:13px; }
@@ -499,6 +524,11 @@ h1 {
       <button id="deleteChatButton" class="dangerButton" onclick="deleteCurrentChat()">Delete chat</button>
     </div>
 
+    <div id="callBar" class="callBar hidden">
+      <button type="button" onclick="startCall('voice')">📞 Voice call</button>
+      <button type="button" class="videoCallButton" onclick="startCall('video')">📹 Video call</button>
+    </div>
+
     <div id="welcome" class="welcome">
       <div>
         <h2 style="color:#c4b5fd;">Welcome to JoshChat</h2>
@@ -533,6 +563,28 @@ h1 {
 
 </div>
 
+
+<div id="callOverlay" class="callOverlay hidden" role="dialog" aria-modal="true" aria-label="JoshChat call">
+  <div class="callPanel">
+    <h2 id="callTitle">JoshChat call</h2>
+    <div id="callStatus" class="callStatus">Connecting...</div>
+    <div class="callVideos">
+      <video id="remoteCallVideo" autoplay playsinline></video>
+      <video id="localCallVideo" autoplay muted playsinline></video>
+      <audio id="remoteCallAudio" autoplay></audio>
+    </div>
+    <div id="incomingCallActions" class="callActions hidden">
+      <button type="button" class="acceptCallButton" onclick="acceptCall()">Accept</button>
+      <button type="button" class="declineCallButton" onclick="declineCall()">Decline</button>
+    </div>
+    <div id="activeCallActions" class="callActions hidden">
+      <button type="button" id="muteCallButton" onclick="toggleCallMute()">Mute mic</button>
+      <button type="button" id="cameraCallButton" onclick="toggleCallCamera()">Turn camera off</button>
+      <button type="button" class="endCallButton" onclick="endCall()">End call</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const SUPABASE_URL = "https://crjwyglodjiivqblvyau.supabase.co";
 const SUPABASE_KEY = "sb_publishable_efGpqsEi0cd4NcmOCzSE7Q_fCpN2FPW";
@@ -558,6 +610,23 @@ let voiceStream = null;
 let voiceChunks = [];
 let voiceLimitTimer = null;
 let voiceConversationId = null;
+
+let callSignalsSubscription = null;
+let activePeerConnection = null;
+let localCallStream = null;
+let activeCallId = null;
+let activeCallPeer = null;
+let activeCallConversation = null;
+let activeCallKind = null;
+let activeCallRole = null;
+let incomingCallOffer = null;
+let callSignalReady = false;
+let pendingLocalCandidates = [];
+let pendingRemoteCandidates = [];
+let callTimeout = null;
+let microphoneMuted = false;
+let cameraDisabled = false;
+
 const CHAT_THEMES = { purple:"#8b5cf6", ocean:"#0ea5e9", forest:"#16a34a", rose:"#e879a8" };
 const CHAT_WALLPAPERS = {
   plain:"#0b141a",
@@ -799,6 +868,11 @@ async function logout() {
     await db.removeChannel(inboxSubscription);
     inboxSubscription = null;
   }
+  if (callSignalsSubscription) {
+    await db.removeChannel(callSignalsSubscription);
+    callSignalsSubscription = null;
+  }
+  if (activeCallId) await endCall();
 
   await db.auth.signOut();
 
@@ -836,6 +910,7 @@ async function startApp(user) {
 
   await loadConversations();
   subscribeToInbox();
+  subscribeToCallSignals();
 }
 
 async function searchUsers() {
@@ -1208,10 +1283,347 @@ async function loadConversations() {
   });
 }
 
+
+function subscribeToCallSignals() {
+  if (callSignalsSubscription) db.removeChannel(callSignalsSubscription);
+  callSignalsSubscription = db.channel("joshchat-calls-" + currentUser.id)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "call_signals",
+      filter: "recipient_id=eq." + currentUser.id
+    }, payload => handleCallSignal(payload.new))
+    .subscribe();
+}
+
+function showCallOverlay(title, status) {
+  document.getElementById("callTitle").textContent = title || "JoshChat call";
+  document.getElementById("callStatus").textContent = status || "";
+  document.getElementById("callOverlay").classList.remove("hidden");
+}
+
+function setCallStatus(status) {
+  const element = document.getElementById("callStatus");
+  if (element) element.textContent = status;
+}
+
+function callPeerName() {
+  return activeCallPeerName || "Contact";
+}
+let activeCallPeerName = "";
+
+async function sendCallSignal(eventType, payload = {}) {
+  const { error } = await db.from("call_signals").insert({
+    call_id: activeCallId,
+    conversation_id: activeCallConversation,
+    sender_id: currentUser.id,
+    recipient_id: activeCallPeer,
+    event_type: eventType,
+    payload
+  });
+  if (error) throw new Error(error.message);
+}
+
+async function flushLocalCallCandidates() {
+  const queued = pendingLocalCandidates.splice(0);
+  for (const candidate of queued) {
+    await sendCallSignal("ice", { candidate });
+  }
+}
+
+async function flushRemoteCallCandidates() {
+  if (!activePeerConnection?.remoteDescription) return;
+  const queued = pendingRemoteCandidates.splice(0);
+  for (const candidate of queued) {
+    try { await activePeerConnection.addIceCandidate(new RTCIceCandidate(candidate)); }
+    catch (error) { console.warn("Could not add incoming call candidate:", error); }
+  }
+}
+
+function createCallPeerConnection() {
+  const pc = new RTCPeerConnection({
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" }
+    ]
+  });
+  activePeerConnection = pc;
+
+  if (localCallStream) {
+    localCallStream.getTracks().forEach(track => pc.addTrack(track, localCallStream));
+  }
+
+  pc.onicecandidate = event => {
+    if (!event.candidate || !activeCallId) return;
+    const candidate = event.candidate.toJSON();
+    if (!callSignalReady) {
+      pendingLocalCandidates.push(candidate);
+    } else {
+      sendCallSignal("ice", { candidate }).catch(error => {
+        console.warn("Could not send call network candidate:", error);
+      });
+    }
+  };
+
+  pc.ontrack = event => {
+    const stream = event.streams && event.streams[0]
+      ? event.streams[0] : new MediaStream([event.track]);
+    const remoteAudio = document.getElementById("remoteCallAudio");
+    const remoteVideo = document.getElementById("remoteCallVideo");
+    remoteAudio.srcObject = stream;
+    remoteVideo.srcObject = stream;
+    remoteVideo.muted = true;
+    remoteVideo.classList.toggle("hidden", activeCallKind !== "video");
+    remoteAudio.play().catch(() => {});
+    if (activeCallKind === "video") remoteVideo.play().catch(() => {});
+    setCallStatus("Connected");
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "connected") setCallStatus("Connected");
+    if (pc.connectionState === "disconnected") setCallStatus("Connection interrupted...");
+    if (pc.connectionState === "failed") setCallStatus("Connection failed. You may need to try again.");
+  };
+  return pc;
+}
+
+async function startCall(kind) {
+  if (!currentUser || !currentContact || !currentConversation || currentConversation === JOSH_AI_ID) return;
+  if (activeCallId) { alert("You are already in a call."); return; }
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+    alert("Calls need a supported browser on a secure connection (HTTPS).");
+    return;
+  }
+
+  activeCallId = crypto.randomUUID();
+  activeCallPeer = currentContact.id;
+  activeCallConversation = currentConversation;
+  activeCallKind = kind === "video" ? "video" : "voice";
+  activeCallRole = "caller";
+  activeCallPeerName = currentContact.display_name || currentContact.username || "Contact";
+  incomingCallOffer = null;
+  pendingLocalCandidates = [];
+  pendingRemoteCandidates = [];
+  callSignalReady = false;
+  microphoneMuted = false;
+  cameraDisabled = false;
+
+  showCallOverlay(activeCallKind === "video" ? "Video call with " + activeCallPeerName : "Voice call with " + activeCallPeerName, "Starting call...");
+  document.getElementById("incomingCallActions").classList.add("hidden");
+  document.getElementById("activeCallActions").classList.remove("hidden");
+  document.getElementById("cameraCallButton").classList.toggle("hidden", activeCallKind !== "video");
+  document.getElementById("muteCallButton").textContent = "Mute mic";
+  document.getElementById("cameraCallButton").textContent = "Turn camera off";
+  document.getElementById("remoteCallVideo").classList.toggle("hidden", activeCallKind !== "video");
+  document.getElementById("localCallVideo").classList.toggle("hidden", activeCallKind !== "video");
+
+  try {
+    localCallStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: activeCallKind === "video"
+    });
+    const localVideo = document.getElementById("localCallVideo");
+    localVideo.srcObject = localCallStream;
+    localVideo.play().catch(() => {});
+    const pc = createCallPeerConnection();
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await sendCallSignal("offer", {
+      kind: activeCallKind,
+      description: pc.localDescription
+    });
+    callSignalReady = true;
+    await flushLocalCallCandidates();
+    setCallStatus("Calling " + activeCallPeerName + "...");
+    const callIdAtStart = activeCallId;
+    callTimeout = setTimeout(() => {
+      if (activeCallId === callIdAtStart && activeCallRole === "caller" &&
+          activePeerConnection?.connectionState !== "connected") {
+        setCallStatus("No answer");
+        endCall();
+      }
+    }, 45000);
+  } catch (error) {
+    alert("Could not start the call: " + (error?.message || "Please check your microphone and camera permissions."));
+    resetCall();
+  }
+}
+
+async function handleCallSignal(signal) {
+  if (!signal || !currentUser || signal.recipient_id !== currentUser.id) return;
+
+  if (signal.event_type === "offer") {
+    if (activeCallId && activeCallId !== signal.call_id) {
+      try {
+        await db.from("call_signals").insert({
+          call_id: signal.call_id,
+          conversation_id: signal.conversation_id,
+          sender_id: currentUser.id,
+          recipient_id: signal.sender_id,
+          event_type: "busy",
+          payload: {}
+        });
+      } catch (_) {}
+      return;
+    }
+    if (activeCallId === signal.call_id) return;
+    activeCallId = signal.call_id;
+    activeCallPeer = signal.sender_id;
+    activeCallConversation = signal.conversation_id;
+    activeCallKind = signal.payload?.kind === "video" ? "video" : "voice";
+    activeCallRole = "callee";
+    incomingCallOffer = signal.payload?.description || null;
+    pendingLocalCandidates = [];
+    pendingRemoteCandidates = [];
+    callSignalReady = false;
+    microphoneMuted = false;
+    cameraDisabled = false;
+
+    const { data: profile } = await db.from("profiles")
+      .select("id,username,display_name")
+      .eq("id", signal.sender_id).maybeSingle();
+    activeCallPeerName = profile?.display_name || profile?.username || "Someone";
+    showCallOverlay(
+      (activeCallKind === "video" ? "Incoming video call from " : "Incoming voice call from ") + activeCallPeerName,
+      "Incoming call..."
+    );
+    document.getElementById("incomingCallActions").classList.remove("hidden");
+    document.getElementById("activeCallActions").classList.add("hidden");
+    document.getElementById("remoteCallVideo").classList.toggle("hidden", activeCallKind !== "video");
+    document.getElementById("localCallVideo").classList.add("hidden");
+    return;
+  }
+
+  if (!activeCallId || signal.call_id !== activeCallId || signal.sender_id !== activeCallPeer) return;
+
+  if (signal.event_type === "answer" && activeCallRole === "caller") {
+    try {
+      await activePeerConnection.setRemoteDescription(new RTCSessionDescription(signal.payload.description));
+      await flushRemoteCallCandidates();
+      setCallStatus("Connecting...");
+    } catch (error) {
+      console.warn("Could not process call answer:", error);
+      setCallStatus("Could not connect the call.");
+    }
+  } else if (signal.event_type === "ice") {
+    const candidate = signal.payload?.candidate;
+    if (!candidate) return;
+    if (activePeerConnection?.remoteDescription) {
+      try { await activePeerConnection.addIceCandidate(new RTCIceCandidate(candidate)); }
+      catch (error) { console.warn("Could not add call candidate:", error); }
+    } else {
+      pendingRemoteCandidates.push(candidate);
+    }
+  } else if (["hangup", "decline", "busy"].includes(signal.event_type)) {
+    const message = signal.event_type === "decline" ? "Call declined" :
+      signal.event_type === "busy" ? "User is busy" : "Call ended";
+    setCallStatus(message);
+    setTimeout(() => {
+      if (activeCallId === signal.call_id) resetCall();
+    }, 900);
+  }
+}
+
+async function acceptCall() {
+  if (!activeCallId || activeCallRole !== "callee" || !incomingCallOffer) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+    alert("This browser cannot make calls. Please use a supported browser on HTTPS.");
+    return;
+  }
+  document.getElementById("incomingCallActions").classList.add("hidden");
+  document.getElementById("activeCallActions").classList.remove("hidden");
+  document.getElementById("cameraCallButton").classList.toggle("hidden", activeCallKind !== "video");
+  document.getElementById("muteCallButton").textContent = "Mute mic";
+  document.getElementById("cameraCallButton").textContent = "Turn camera off";
+  document.getElementById("localCallVideo").classList.toggle("hidden", activeCallKind !== "video");
+  setCallStatus("Joining call...");
+  try {
+    localCallStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: activeCallKind === "video"
+    });
+    const localVideo = document.getElementById("localCallVideo");
+    localVideo.srcObject = localCallStream;
+    localVideo.play().catch(() => {});
+    const pc = createCallPeerConnection();
+    await pc.setRemoteDescription(new RTCSessionDescription(incomingCallOffer));
+    await flushRemoteCallCandidates();
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await sendCallSignal("answer", { description: pc.localDescription });
+    callSignalReady = true;
+    await flushLocalCallCandidates();
+    setCallStatus("Connecting...");
+  } catch (error) {
+    alert("Could not accept the call: " + (error?.message || "Check your microphone and camera permissions."));
+    endCall();
+  }
+}
+
+async function declineCall() {
+  if (activeCallId && activeCallPeer && activeCallConversation) {
+    try { await sendCallSignal("decline"); } catch (error) { console.warn(error); }
+  }
+  resetCall();
+}
+
+async function endCall() {
+  if (activeCallId && activeCallPeer && activeCallConversation) {
+    try { await sendCallSignal("hangup"); } catch (error) { console.warn("Could not notify the other person that the call ended:", error); }
+  }
+  resetCall();
+}
+
+function toggleCallMute() {
+  if (!localCallStream) return;
+  microphoneMuted = !microphoneMuted;
+  localCallStream.getAudioTracks().forEach(track => track.enabled = !microphoneMuted);
+  document.getElementById("muteCallButton").textContent = microphoneMuted ? "Unmute mic" : "Mute mic";
+}
+
+function toggleCallCamera() {
+  if (!localCallStream || activeCallKind !== "video") return;
+  cameraDisabled = !cameraDisabled;
+  localCallStream.getVideoTracks().forEach(track => track.enabled = !cameraDisabled);
+  document.getElementById("cameraCallButton").textContent = cameraDisabled ? "Turn camera on" : "Turn camera off";
+}
+
+function resetCall() {
+  if (callTimeout) clearTimeout(callTimeout);
+  callTimeout = null;
+  if (activePeerConnection) {
+    activePeerConnection.ontrack = null;
+    activePeerConnection.onicecandidate = null;
+    activePeerConnection.close();
+  }
+  activePeerConnection = null;
+  if (localCallStream) localCallStream.getTracks().forEach(track => track.stop());
+  localCallStream = null;
+  document.getElementById("localCallVideo").srcObject = null;
+  document.getElementById("remoteCallVideo").srcObject = null;
+  document.getElementById("remoteCallAudio").srcObject = null;
+  document.getElementById("callOverlay").classList.add("hidden");
+  document.getElementById("incomingCallActions").classList.add("hidden");
+  document.getElementById("activeCallActions").classList.add("hidden");
+  activeCallId = null;
+  activeCallPeer = null;
+  activeCallConversation = null;
+  activeCallKind = null;
+  activeCallRole = null;
+  activeCallPeerName = "";
+  incomingCallOffer = null;
+  callSignalReady = false;
+  pendingLocalCandidates = [];
+  pendingRemoteCandidates = [];
+  microphoneMuted = false;
+  cameraDisabled = false;
+}
+
 async function openChat(otherUser) {
   if (!otherUser || !currentUser) return;
   stopTyping();
   document.getElementById("deleteChatButton").style.display = "block";
+  document.getElementById("callBar").classList.remove("hidden");
   document.getElementById("voiceButton").style.display = "flex";
   document.querySelector(".attachButton").style.display = "flex";
   currentContact = otherUser;
@@ -1268,6 +1680,7 @@ function resetOpenChat() {
   clearSelectedAttachment();
 
   document.getElementById("chatHeader").classList.add("hidden");
+  document.getElementById("callBar").classList.add("hidden");
   document.getElementById("messages").classList.add("hidden");
   document.getElementById("messages").innerHTML = "";
   document.getElementById("chatStatus").textContent = "";
@@ -1688,6 +2101,11 @@ db.auth.onAuthStateChange((event, session) => {
   }
 
   if (!session && currentUser) {
+    if (callSignalsSubscription) {
+      db.removeChannel(callSignalsSubscription);
+      callSignalsSubscription = null;
+    }
+    if (activeCallId) resetCall();
     currentUser = null;
     currentProfile = null;
     document.getElementById("app").style.display = "none";
@@ -1729,6 +2147,7 @@ function openJoshAI() {
   document.getElementById("chatAvatar").textContent = "✦";
   document.getElementById("chatAvatar").style.background = "linear-gradient(135deg,#8b5cf6,#0ea5e9)";
   document.getElementById("deleteChatButton").style.display = "none";
+  document.getElementById("callBar").classList.add("hidden");
   document.getElementById("voiceButton").style.display = "none";
   document.querySelector(".attachButton").style.display = "none";
   document.getElementById("messageInput").placeholder = "Message JoshAI...";
