@@ -230,6 +230,10 @@ h1 {
 }
 
 
+
+.encryptionBadge { color:#bbf7d0; font-size:11px; white-space:nowrap; padding:5px 8px; border:1px solid #286344; border-radius:7px; background:#102b20; }
+.messageSecurityLabel { display:block; font-size:10px; opacity:.72; margin-top:5px; }
+
 .chatStatus { color:#a78bfa; font-size:12px; min-height:15px; margin-top:3px; }
 .chatHeaderInfo { min-width:0; flex:1; }
 
@@ -532,7 +536,7 @@ h1 {
     <div id="chatHeader" class="chatHeader hidden">
       <button class="smallButton backButton hidden" onclick="closeChat()">←</button>
       <div class="avatar" id="chatAvatar">?</div>
-      <div class="chatHeaderInfo"><h3 id="chatName">Chat</h3><div id="chatStatus" class="chatStatus"></div></div>
+      <div class="chatHeaderInfo"><h3 id="chatName">Chat</h3><div id="chatStatus" class="chatStatus"></div><div id="encryptionBadge" class="encryptionBadge" title="New text and voice messages are encrypted on your devices. Older messages and file attachments are not.">🔒 E2EE for new text</div></div>
       <select id="themeSelect" class="themeSelect" title="Chat theme" onchange="changeTheme(this.value)"><option value="purple">Purple</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="rose">Rose</option></select>
       <select id="wallpaperSelect" class="themeSelect" title="Chat background" onchange="changeWallpaper(this.value)"><option value="plain">Plain</option><option value="night">Night</option><option value="lavender">Lavender</option><option value="dusk">Dusk</option></select>
       <button id="deleteChatButton" class="dangerButton" onclick="deleteCurrentChat()">Delete chat</button>
@@ -618,6 +622,246 @@ const db = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_KEY
 );
+
+/* JoshChat client-side message encryption (ECDH P-256 + HKDF + AES-GCM). */
+let encryptionIdentityPromise = null;
+const ENCRYPTION_DB_NAME = "JoshChatE2EE";
+const ENCRYPTION_DB_VERSION = 1;
+
+function openEncryptionDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(ENCRYPTION_DB_NAME, ENCRYPTION_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains("identities")) {
+        database.createObjectStore("identities", { keyPath: "userId" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open the local encryption key store."));
+  });
+}
+
+async function readLocalIdentity(userId) {
+  const database = await openEncryptionDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("identities", "readonly");
+    const request = transaction.objectStore("identities").get(userId);
+    request.onsuccess = () => { database.close(); resolve(request.result || null); };
+    request.onerror = () => { database.close(); reject(request.error); };
+  });
+}
+
+async function saveLocalIdentity(identity) {
+  const database = await openEncryptionDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("identities", "readwrite");
+    transaction.objectStore("identities").put(identity);
+    transaction.oncomplete = () => { database.close(); resolve(); };
+    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    transaction.onabort = () => { database.close(); reject(transaction.error || new Error("Could not save the local encryption key.")); };
+  });
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function getLocalEncryptionIdentity() {
+  if (!currentUser) throw new Error("Please sign in before using encrypted messaging.");
+  if (encryptionIdentityPromise) return encryptionIdentityPromise;
+
+  encryptionIdentityPromise = (async () => {
+    let identity = await readLocalIdentity(currentUser.id);
+
+    if (!identity) {
+      if (!window.crypto?.subtle || !window.indexedDB) {
+        throw new Error("This browser does not support JoshChat's encryption features.");
+      }
+
+      const generated = await crypto.subtle.generateKey(
+        { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]
+      );
+      const publicBytes = new Uint8Array(await crypto.subtle.exportKey("raw", generated.publicKey));
+      const privateBytes = await crypto.subtle.exportKey("pkcs8", generated.privateKey);
+      const privateKey = await crypto.subtle.importKey(
+        "pkcs8", privateBytes, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]
+      );
+      privateBytes.fill(0);
+
+      identity = {
+        userId: currentUser.id,
+        deviceId: crypto.randomUUID(),
+        publicKey: bytesToBase64(publicBytes),
+        privateKey
+      };
+      await saveLocalIdentity(identity);
+    }
+
+    const { data: existing, error: lookupError } = await db
+      .from("user_encryption_keys")
+      .select("id")
+      .eq("id", identity.deviceId)
+      .eq("user_id", currentUser.id)
+      .maybeSingle();
+
+    if (lookupError) throw new Error("Could not check your encryption key: " + lookupError.message);
+
+    if (!existing) {
+      const { error: insertError } = await db.from("user_encryption_keys").insert({
+        id: identity.deviceId,
+        user_id: currentUser.id,
+        public_key: identity.publicKey
+      });
+      if (insertError) throw new Error("Could not register your encryption key: " + insertError.message);
+    }
+
+    return identity;
+  })().catch(error => {
+    encryptionIdentityPromise = null;
+    throw error;
+  });
+
+  return encryptionIdentityPromise;
+}
+
+async function deriveMessageAesKey(privateKey, publicKeyBytes, salt, conversationId, keyId) {
+  const publicKey = await crypto.subtle.importKey(
+    "raw", publicKeyBytes, { name: "ECDH", namedCurve: "P-256" }, false, []
+  );
+  const sharedSecret = await crypto.subtle.deriveBits(
+    { name: "ECDH", public: publicKey }, privateKey, 256
+  );
+  const material = await crypto.subtle.importKey("raw", sharedSecret, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt,
+      info: new TextEncoder().encode("JoshChat E2EE v1|" + conversationId + "|" + keyId)
+    },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+async function encryptMessageContent(conversationId, plaintext) {
+  if (!plaintext) return "";
+  const identity = await getLocalEncryptionIdentity();
+
+  const { data: members, error: memberError } = await db
+    .from("conversation_members")
+    .select("user_id")
+    .eq("conversation_id", conversationId);
+
+  if (memberError) throw new Error("Could not check conversation members: " + memberError.message);
+  const memberIds = [...new Set((members || []).map(member => member.user_id))];
+  if (!memberIds.includes(currentUser.id)) throw new Error("You are not a member of this conversation.");
+
+  const { data: deviceKeys, error: keysError } = await db
+    .from("user_encryption_keys")
+    .select("id,user_id,public_key")
+    .in("user_id", memberIds);
+
+  if (keysError) throw new Error("Could not load encryption keys: " + keysError.message);
+
+  const keys = deviceKeys || [];
+  const missingUsers = memberIds.filter(userId => !keys.some(key => key.user_id === userId));
+  if (missingUsers.length) {
+    throw new Error("Encrypted messaging is not ready yet. Every person in this chat must log in once after the encryption update.");
+  }
+  if (!keys.some(key => key.id === identity.deviceId)) {
+    throw new Error("Your encryption key is not registered. Please refresh and try again.");
+  }
+
+  const recipients = [];
+  const encoded = new TextEncoder().encode(plaintext);
+
+  for (const recipient of keys) {
+    const ephemeral = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]
+    );
+    const ephemeralPublic = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const aesKey = await deriveMessageAesKey(
+      ephemeral.privateKey,
+      base64ToBytes(recipient.public_key),
+      salt,
+      conversationId,
+      recipient.id
+    );
+    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, encoded);
+    recipients.push({
+      keyId: recipient.id,
+      ephemeralPublicKey: bytesToBase64(ephemeralPublic),
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      ciphertext: bytesToBase64(new Uint8Array(ciphertext))
+    });
+  }
+
+  return "JCE1:" + JSON.stringify({ version: 1, conversationId, recipients });
+}
+
+async function decryptMessageRecord(message) {
+  const copy = { ...message };
+  const stored = message.content || "";
+  if (!stored.startsWith("JCE1:")) {
+    copy._legacyUnencrypted = Boolean(stored);
+    return copy;
+  }
+
+  try {
+    const envelope = JSON.parse(stored.slice(5));
+    if (envelope.version !== 1 || envelope.conversationId !== message.conversation_id) {
+      throw new Error("Invalid encrypted message envelope.");
+    }
+
+    const identity = await getLocalEncryptionIdentity();
+    const encryptedForDevice = (envelope.recipients || []).find(item => item.keyId === identity.deviceId);
+    if (!encryptedForDevice) {
+      copy.content = "🔒 This message was not encrypted for this device.";
+      copy._decryptionFailed = true;
+      return copy;
+    }
+
+    const aesKey = await deriveMessageAesKey(
+      identity.privateKey,
+      base64ToBytes(encryptedForDevice.ephemeralPublicKey),
+      base64ToBytes(encryptedForDevice.salt),
+      envelope.conversationId,
+      encryptedForDevice.keyId
+    );
+    const plaintext = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: base64ToBytes(encryptedForDevice.iv) },
+      aesKey,
+      base64ToBytes(encryptedForDevice.ciphertext)
+    );
+    copy.content = new TextDecoder().decode(plaintext);
+    copy._e2ee = true;
+    return copy;
+  } catch (error) {
+    console.warn("Message decryption failed:", error);
+    copy.content = "🔒 Unable to decrypt this message on this device.";
+    copy._decryptionFailed = true;
+    return copy;
+  }
+}
+
 
 let currentUser = null;
 let currentProfile = null;
@@ -1056,11 +1300,16 @@ async function editMessage(messageId, oldContent) {
   if (revised === null) return;
   const content = revised.trim();
   if (!content) { alert("A message cannot be empty."); return; }
-  const { error } = await db.from("messages")
-    .update({ content, edited_at: new Date().toISOString() })
-    .eq("id", messageId).eq("sender_id", currentUser.id);
-  if (error) alert("Could not edit message: " + error.message);
-  else await loadMessages();
+  try {
+    const encryptedContent = await encryptMessageContent(currentConversation, content);
+    const { error } = await db.from("messages")
+      .update({ content: encryptedContent, edited_at: new Date().toISOString() })
+      .eq("id", messageId).eq("sender_id", currentUser.id);
+    if (error) throw error;
+    await loadMessages();
+  } catch (error) {
+    alert("Could not edit message: " + (error.message || "Please try again."));
+  }
 }
 function toggleVoiceRecording() {
   if (voiceRecorder && voiceRecorder.state === "recording") {
@@ -1112,10 +1361,17 @@ async function finishVoiceRecording() {
     if (!currentUser || !targetConversation) return;
     const base64 = String(reader.result || "").split(",")[1] || "";
     const content = "JOSHVOICE|" + mime + "|" + base64;
+    let encryptedContent;
+    try {
+      encryptedContent = await encryptMessageContent(targetConversation, content);
+    } catch (encryptionError) {
+      alert("Voice message was not sent: " + encryptionError.message);
+      return;
+    }
     const { error } = await db.from("messages").insert({
       conversation_id: targetConversation,
       sender_id: currentUser.id,
-      content
+      content: encryptedContent
     });
     if (error) alert("Voice message could not be sent: " + error.message);
     else { await loadMessages(); await loadConversations(); }
@@ -1344,6 +1600,10 @@ function renderCallChatMessages(messages) {
     content.textContent = message.content || (message.attachment_name ? "📎 " + message.attachment_name : "Attachment");
     bubble.appendChild(sender);
     bubble.appendChild(content);
+    const security = document.createElement("span");
+    security.className = "callChatSender";
+    security.textContent = message._e2ee ? "🔒 Encrypted" : message._legacyUnencrypted ? "🔓 Older, unencrypted message" : "";
+    if (security.textContent) bubble.appendChild(security);
     box.appendChild(bubble);
   }
   box.scrollTop = box.scrollHeight;
@@ -1360,7 +1620,13 @@ async function loadCallChatMessages() {
     console.warn("Call chat load failed:", error.message);
     return;
   }
-  if (activeCallId) renderCallChatMessages(data || []);
+  if (activeCallId) {
+    const decrypted = [];
+    for (const storedMessage of (data || [])) {
+      decrypted.push(await decryptMessageRecord(storedMessage));
+    }
+    if (activeCallId) renderCallChatMessages(decrypted);
+  }
 }
 function subscribeToCallChat() {
   if (callChatSubscription) db.removeChannel(callChatSubscription);
@@ -1379,8 +1645,9 @@ async function sendCallChatMessage(event) {
   if (!content || !activeCallId || !activeCallConversation || !currentUser) return;
   input.disabled = true;
   try {
+    const encryptedContent = await encryptMessageContent(activeCallConversation, content);
     const { error } = await db.from("messages").insert({
-      conversation_id: activeCallConversation, sender_id: currentUser.id, content
+      conversation_id: activeCallConversation, sender_id: currentUser.id, content: encryptedContent
     });
     if (error) throw error;
     input.value = "";
@@ -1927,7 +2194,8 @@ async function loadMessages() {
     const receiptResult = await db.from("message_receipts").select("message_id,delivered_at,read_at").in("message_id", ids);
     receipts = receiptResult.data || [];
   }
-  for (const message of (data || [])) {
+  for (const storedMessage of (data || [])) {
+    const message = await decryptMessageRecord(storedMessage);
     await displayMessage(message, receipts.find(r => r.message_id === message.id));
   }
 
@@ -2002,6 +2270,25 @@ async function displayMessage(message, receipt = null) {
     edit.onclick = () => editMessage(message.id, message.content);
     tools.appendChild(edit);
     bubble.appendChild(tools);
+  }
+
+  if (message._legacyUnencrypted) {
+    const security = document.createElement("span");
+    security.className = "messageSecurityLabel";
+    security.textContent = "🔓 Older message — not end-to-end encrypted";
+    bubble.appendChild(security);
+  } else if (message._e2ee) {
+    const security = document.createElement("span");
+    security.className = "messageSecurityLabel";
+    security.textContent = "🔒 End-to-end encrypted";
+    bubble.appendChild(security);
+  }
+
+  if (message.attachment_path) {
+    const security = document.createElement("span");
+    security.className = "messageSecurityLabel";
+    security.textContent = "⚠️ File attachment is not end-to-end encrypted yet";
+    bubble.appendChild(security);
   }
 
   const time = document.createElement("div");
@@ -2140,12 +2427,16 @@ async function sendMessage() {
       };
     }
 
+    const encryptedContent = content
+      ? await encryptMessageContent(currentConversation, content)
+      : "";
+
     const { error } = await db
       .from("messages")
       .insert({
         conversation_id: currentConversation,
         sender_id: currentUser.id,
-        content: content,
+        content: encryptedContent,
         ...attachment
       });
 
