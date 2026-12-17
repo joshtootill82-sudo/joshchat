@@ -698,7 +698,7 @@ async function getLocalEncryptionIdentity() {
       const privateKey = await crypto.subtle.importKey(
         "pkcs8", privateBytes, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]
       );
-      privateBytes.fill(0);
+      new Uint8Array(privateBytes).fill(0);
 
       identity = {
         userId: currentUser.id,
