@@ -212,6 +212,26 @@ h1 {
   margin: 0;
 }
 
+.dangerButton {
+  margin-left: auto;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: #9f3548;
+  color: white;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+
+.dangerButton:hover {
+  background: #c03950;
+}
+
+.dangerButton:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 #messages {
   flex: 1;
   overflow-y: auto;
@@ -462,6 +482,7 @@ h1 {
       <button class="smallButton backButton hidden" onclick="closeChat()">←</button>
       <div class="avatar" id="chatAvatar">?</div>
       <h3 id="chatName">Chat</h3>
+      <button id="deleteChatButton" class="dangerButton" onclick="deleteCurrentChat()">Delete chat</button>
     </div>
 
     <div id="welcome" class="welcome">
@@ -1064,6 +1085,93 @@ async function openChat(otherUser) {
 
 function closeChat() {
   document.getElementById("app").classList.remove("chatOpen");
+}
+
+function resetOpenChat() {
+  if (messageSubscription) {
+    db.removeChannel(messageSubscription);
+    messageSubscription = null;
+  }
+
+  currentConversation = null;
+  currentContact = null;
+  clearSelectedAttachment();
+
+  document.getElementById("chatHeader").classList.add("hidden");
+  document.getElementById("messages").classList.add("hidden");
+  document.getElementById("messages").innerHTML = "";
+  document.getElementById("sendArea").classList.add("hidden");
+  document.getElementById("attachmentPreview").classList.add("hidden");
+  document.getElementById("welcome").classList.remove("hidden");
+  document.getElementById("welcome").querySelector("p").textContent =
+    "Select a contact or search for someone to start chatting.";
+  document.getElementById("app").classList.remove("chatOpen");
+}
+
+async function deleteCurrentChat() {
+  if (!currentConversation || !currentUser) return;
+
+  const conversationId = currentConversation;
+  const confirmed = confirm(
+    "Delete this chat for EVERYONE? All messages and attached files will be permanently deleted for every participant. This cannot be undone."
+  );
+
+  if (!confirmed) return;
+
+  const button = document.getElementById("deleteChatButton");
+  button.disabled = true;
+  button.textContent = "Deleting...";
+
+  try {
+    // Fetch attachment paths while the current user is still a conversation member.
+    const { data: messages, error: messageError } = await db
+      .from("messages")
+      .select("attachment_path")
+      .eq("conversation_id", conversationId);
+
+    if (messageError) {
+      throw new Error("Could not prepare chat deletion: " + messageError.message);
+    }
+
+    const paths = [...new Set(
+      (messages || [])
+        .map(message => message.attachment_path)
+        .filter(Boolean)
+    )];
+
+    // Supabase Storage removes objects through its API, in batches of at most 1,000.
+    for (let i = 0; i < paths.length; i += 1000) {
+      const { error: storageError } = await db.storage
+        .from(ATTACHMENT_BUCKET)
+        .remove(paths.slice(i, i + 1000));
+
+      if (storageError) {
+        throw new Error("Could not delete chat attachments: " + storageError.message);
+      }
+    }
+
+    // The database function verifies membership and cascades deletion to messages and members.
+    const { data: deleted, error: deleteError } = await db.rpc(
+      "delete_conversation_for_everyone",
+      { p_conversation_id: conversationId }
+    );
+
+    if (deleteError) {
+      throw new Error("The chat could not be deleted: " + deleteError.message);
+    }
+
+    if (!deleted) {
+      throw new Error("The chat was not found or had already been deleted.");
+    }
+
+    resetOpenChat();
+    await loadConversations();
+    alert("Chat deleted for everyone.");
+  } catch (error) {
+    alert(error.message || "The chat could not be deleted.");
+    button.disabled = false;
+    button.textContent = "Delete chat";
+  }
 }
 
 async function loadMessages() {
