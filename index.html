@@ -709,22 +709,35 @@ async function getLocalEncryptionIdentity() {
       await saveLocalIdentity(identity);
     }
 
-    const { data: existing, error: lookupError } = await db
-      .from("user_encryption_keys")
-      .select("id")
-      .eq("id", identity.deviceId)
-      .eq("user_id", currentUser.id)
-      .maybeSingle();
+    const { data: profile, error: profileError } = await db
+      .from("profiles")
+      .select("encryption_public_keys")
+      .eq("id", currentUser.id)
+      .single();
 
-    if (lookupError) throw new Error("Could not check your encryption key: " + lookupError.message);
+    if (profileError || !profile) {
+      throw new Error("Could not load your encryption profile: " + (profileError?.message || "Profile not found"));
+    }
 
-    if (!existing) {
-      const { error: insertError } = await db.from("user_encryption_keys").insert({
+    const registeredKeys = Array.isArray(profile.encryption_public_keys)
+      ? profile.encryption_public_keys
+      : [];
+    const registered = registeredKeys.find(key => key.id === identity.deviceId);
+
+    if (registered && registered.public_key !== identity.publicKey) {
+      throw new Error("This device's encryption key does not match the registered key. Do not clear this browser's site data.");
+    }
+
+    if (!registered) {
+      const nextKeys = [...registeredKeys, {
         id: identity.deviceId,
-        user_id: currentUser.id,
         public_key: identity.publicKey
-      });
-      if (insertError) throw new Error("Could not register your encryption key: " + insertError.message);
+      }];
+      const { error: updateError } = await db
+        .from("profiles")
+        .update({ encryption_public_keys: nextKeys })
+        .eq("id", currentUser.id);
+      if (updateError) throw new Error("Could not register your encryption key: " + updateError.message);
     }
 
     return identity;
@@ -735,7 +748,6 @@ async function getLocalEncryptionIdentity() {
 
   return encryptionIdentityPromise;
 }
-
 async function deriveMessageAesKey(privateKey, publicKeyBytes, salt, conversationId, keyId) {
   const publicKey = await crypto.subtle.importKey(
     "raw", publicKeyBytes, { name: "ECDH", namedCurve: "P-256" }, false, []
@@ -771,19 +783,22 @@ async function encryptMessageContent(conversationId, plaintext) {
   const memberIds = [...new Set((members || []).map(member => member.user_id))];
   if (!memberIds.includes(currentUser.id)) throw new Error("You are not a member of this conversation.");
 
-  const { data: deviceKeys, error: keysError } = await db
-    .from("user_encryption_keys")
-    .select("id,user_id,public_key")
-    .in("user_id", memberIds);
+  const { data: profiles, error: profilesError } = await db
+    .from("profiles")
+    .select("id,encryption_public_keys")
+    .in("id", memberIds);
 
-  if (keysError) throw new Error("Could not load encryption keys: " + keysError.message);
+  if (profilesError) throw new Error("Could not load encryption keys: " + profilesError.message);
 
-  const keys = deviceKeys || [];
+  const keys = (profiles || []).flatMap(profile =>
+    (Array.isArray(profile.encryption_public_keys) ? profile.encryption_public_keys : [])
+      .map(key => ({ id: key.id, user_id: profile.id, public_key: key.public_key }))
+  );
   const missingUsers = memberIds.filter(userId => !keys.some(key => key.user_id === userId));
   if (missingUsers.length) {
     throw new Error("Encrypted messaging is not ready yet. Every person in this chat must log in once after the encryption update.");
   }
-  if (!keys.some(key => key.id === identity.deviceId)) {
+  if (!keys.some(key => key.id === identity.deviceId && key.user_id === currentUser.id)) {
     throw new Error("Your encryption key is not registered. Please refresh and try again.");
   }
 
@@ -816,7 +831,6 @@ async function encryptMessageContent(conversationId, plaintext) {
 
   return "JCE1:" + JSON.stringify({ version: 1, conversationId, recipients });
 }
-
 async function decryptMessageRecord(message) {
   const copy = { ...message };
   const stored = message.content || "";
