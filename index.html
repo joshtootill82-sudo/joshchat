@@ -539,7 +539,7 @@ async function resolveAvatarUrl(profile) {
   const { data, error } = await db.storage
     .from(AVATAR_BUCKET)
     .createSignedUrl(profile.avatar_url, 60 * 60);
-  return { ...profile, avatar_url: error ? null : data.signedUrl };
+  return { ...profile, avatar_path: profile.avatar_url, avatar_url: error ? null : data.signedUrl };
 }
 
 function createAvatar(profile) {
@@ -639,7 +639,7 @@ async function removeAvatar() {
   if (!currentUser || !currentProfile?.avatar_url) return;
   const status = document.getElementById("avatarStatus");
   status.textContent = "Removing picture...";
-  const oldPath = currentProfile.avatar_url;
+  const oldPath = currentProfile.avatar_path || currentProfile.avatar_url;
   const { data: updatedProfile, error } = await db
     .from("profiles")
     .update({ avatar_url: null })
