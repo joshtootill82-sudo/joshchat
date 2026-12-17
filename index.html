@@ -1040,6 +1040,11 @@ async function loadConversations() {
 
   const list = document.getElementById("conversationList");
   list.innerHTML = "";
+  const aiContact = document.createElement("div");
+  aiContact.className = "contact" + (currentConversation === "__joshai__" ? " active" : "");
+  aiContact.innerHTML = `<div class="avatar" style="background:linear-gradient(135deg,#8b5cf6,#0ea5e9)">✦</div><div class="contactInfo"><div class="contactName">JoshAI</div><div class="contactPreview">Your AI assistant</div></div><div class="contactTime">AI</div>`;
+  aiContact.addEventListener("click", openJoshAI);
+  list.appendChild(aiContact);
 
   const { data: memberships, error: membershipError } = await db
     .from("conversation_members")
@@ -1221,6 +1226,9 @@ async function loadConversations() {
 async function openChat(otherUser) {
   if (!otherUser || !currentUser) return;
   stopTyping();
+  document.getElementById("deleteChatButton").style.display = "block";
+  document.getElementById("voiceButton").style.display = "flex";
+  document.querySelector(".attachButton").style.display = "flex";
   currentContact = otherUser;
 
   const { data: conversationId, error } = await db.rpc(
@@ -1354,6 +1362,7 @@ async function deleteCurrentChat() {
 
 async function loadMessages() {
   if (!currentConversation) return;
+  if (currentConversation === "__joshai__") { loadAiMessages(); return; }
 
   const box = document.getElementById("messages");
 
@@ -1574,7 +1583,9 @@ async function sendMessage() {
   const content = input.value.trim();
   const file = selectedAttachment;
 
-  if ((!content && !file) || !currentConversation || !currentUser) return;
+  if (!currentConversation || !currentUser) return;
+  if (currentConversation === "__joshai__") { if (content) await sendAiMessage(content); return; }
+  if (!content && !file) return;
 
   input.disabled = true;
   sendButton.disabled = true;
@@ -1728,6 +1739,102 @@ async function restoreSession() {
 }
 
 restoreSession();
+
+const JOSH_AI_ID = "__joshai__";
+function getAiHistory() {
+  try { return JSON.parse(localStorage.getItem("joshchat-ai-history-" + currentUser.id) || "[]"); }
+  catch (_) { return []; }
+}
+function saveAiHistory(history) {
+  localStorage.setItem("joshchat-ai-history-" + currentUser.id, JSON.stringify(history.slice(-40)));
+}
+function openJoshAI() {
+  if (!currentUser) return;
+  stopTyping();
+  currentConversation = JOSH_AI_ID;
+  currentContact = {id:JOSH_AI_ID,username:"JoshAI",display_name:"JoshAI"};
+  if (messageSubscription) { db.removeChannel(messageSubscription); messageSubscription = null; }
+  document.getElementById("app").classList.add("chatOpen");
+  document.getElementById("welcome").classList.add("hidden");
+  document.getElementById("chatHeader").classList.remove("hidden");
+  document.getElementById("messages").classList.remove("hidden");
+  document.getElementById("sendArea").classList.remove("hidden");
+  document.getElementById("chatName").textContent = "JoshAI";
+  document.getElementById("chatStatus").textContent = "AI assistant";
+  document.getElementById("chatAvatar").textContent = "✦";
+  document.getElementById("chatAvatar").style.background = "linear-gradient(135deg,#8b5cf6,#0ea5e9)";
+  document.getElementById("deleteChatButton").style.display = "none";
+  document.getElementById("voiceButton").style.display = "none";
+  document.querySelector(".attachButton").style.display = "none";
+  document.getElementById("messageInput").placeholder = "Message JoshAI...";
+  document.getElementById("messageInput").focus();
+  document.getElementById("themeSelect").value = localStorage.getItem("joshchat-theme") || "purple";
+  document.getElementById("wallpaperSelect").value = localStorage.getItem("joshchat-wallpaper") || "plain";
+  loadAiMessages();
+}
+function loadAiMessages() {
+  if (currentConversation !== JOSH_AI_ID) return;
+  const box = document.getElementById("messages");
+  box.innerHTML = "";
+  const history = getAiHistory();
+  if (!history.length) {
+    const intro = document.createElement("div");
+    intro.className = "welcome";
+    intro.textContent = "Hi! I'm JoshAI. Ask me anything, or get help with coding and ideas.";
+    box.appendChild(intro);
+    return;
+  }
+  for (const item of history) {
+    const bubble = document.createElement("div");
+    bubble.className = "message" + (item.role === "user" ? " mine" : "");
+    const text = document.createElement("div");
+    text.textContent = item.content;
+    bubble.appendChild(text);
+    const time = document.createElement("div");
+    time.className = "messageTime";
+    time.textContent = item.role === "user" ? "You" : "JoshAI";
+    bubble.appendChild(time);
+    box.appendChild(bubble);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+async function sendAiMessage(content) {
+  const input = document.getElementById("messageInput");
+  const sendButton = document.getElementById("sendButton");
+  const history = getAiHistory();
+  history.push({role:"user",content,created_at:new Date().toISOString()});
+  saveAiHistory(history);
+  input.value = "";
+  input.disabled = true;
+  sendButton.disabled = true;
+  sendButton.textContent = "Thinking...";
+  loadAiMessages();
+  document.getElementById("chatStatus").textContent = "JoshAI is thinking...";
+  try {
+    const conversation = getAiHistory().slice(-20).map(m => ({role:m.role,content:m.content}));
+    const {data,error} = await db.functions.invoke("josh-ai",{body:{messages:conversation}});
+    if (error) {
+      let detail = error.message || "Could not reach JoshAI.";
+      try { const body = await error.context?.json(); if (body?.error) detail = body.error; } catch (_) {}
+      throw new Error(detail);
+    }
+    if (!data?.reply) throw new Error(data?.error || "JoshAI returned an empty reply.");
+    const updated = getAiHistory();
+    updated.push({role:"assistant",content:data.reply,created_at:new Date().toISOString()});
+    saveAiHistory(updated);
+  } catch (error) {
+    const updated = getAiHistory();
+    updated.push({role:"assistant",content:"Sorry, I couldn't reply: " + (error.message || "Unknown error"),created_at:new Date().toISOString(),failed:true});
+    saveAiHistory(updated);
+  } finally {
+    input.disabled = false;
+    sendButton.disabled = false;
+    sendButton.textContent = "Send";
+    document.getElementById("chatStatus").textContent = "AI assistant";
+    if (currentConversation === JOSH_AI_ID) loadAiMessages();
+    input.focus();
+  }
+}
 </script>
 
 </body>
