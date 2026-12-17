@@ -534,6 +534,14 @@ const AVATAR_BUCKET = "profile-avatars";
 const MAX_AVATAR_SIZE = 5 * 1024 * 1024;
 const ALLOWED_AVATAR_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
+async function resolveAvatarUrl(profile) {
+  if (!profile?.avatar_url) return profile;
+  const { data, error } = await db.storage
+    .from(AVATAR_BUCKET)
+    .createSignedUrl(profile.avatar_url, 60 * 60);
+  return { ...profile, avatar_url: error ? null : data.signedUrl };
+}
+
 function createAvatar(profile) {
   const avatar = document.createElement("div");
   avatar.className = "avatar";
@@ -603,10 +611,9 @@ async function uploadAvatar() {
     return;
   }
 
-  const { data: publicData } = db.storage.from(AVATAR_BUCKET).getPublicUrl(path);
   const { data: updatedProfile, error: updateError } = await db
     .from("profiles")
-    .update({ avatar_url: publicData.publicUrl })
+    .update({ avatar_url: path })
     .eq("id", currentUser.id)
     .select("id, username, display_name, avatar_url")
     .single();
@@ -618,7 +625,7 @@ async function uploadAvatar() {
     return;
   }
 
-  currentProfile = updatedProfile;
+  currentProfile = await resolveAvatarUrl(updatedProfile);
   status.textContent = "Profile picture updated!";
   input.value = "";
   updateMyProfileDisplay();
@@ -632,6 +639,7 @@ async function removeAvatar() {
   if (!currentUser || !currentProfile?.avatar_url) return;
   const status = document.getElementById("avatarStatus");
   status.textContent = "Removing picture...";
+  const oldPath = currentProfile.avatar_url;
   const { data: updatedProfile, error } = await db
     .from("profiles")
     .update({ avatar_url: null })
@@ -645,6 +653,7 @@ async function removeAvatar() {
   }
 
   currentProfile = updatedProfile;
+  await db.storage.from(AVATAR_BUCKET).remove([oldPath]);
   status.textContent = "Profile picture removed.";
   updateMyProfileDisplay();
   await loadConversations();
@@ -758,7 +767,7 @@ async function startApp(user) {
     return;
   }
 
-  currentProfile = profile;
+  currentProfile = await resolveAvatarUrl(profile);
   updateMyProfileDisplay();
 
   document.getElementById("authScreen").style.display = "none";
@@ -786,6 +795,10 @@ async function searchUsers() {
   if (error) {
     resultsBox.textContent = "Search failed: " + error.message;
     return;
+  }
+
+  for (let i = 0; i < (data || []).length; i++) {
+    data[i] = await resolveAvatarUrl(data[i]);
   }
 
   if (!data || data.length === 0) {
@@ -887,6 +900,10 @@ async function loadConversations() {
   if (profilesError) {
     list.textContent = "Could not load profiles: " + profilesError.message;
     return;
+  }
+
+  for (let i = 0; i < (profiles || []).length; i++) {
+    profiles[i] = await resolveAvatarUrl(profiles[i]);
   }
 
   const { data: allMessages } = await db
