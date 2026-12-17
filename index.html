@@ -746,7 +746,7 @@ async function loadConversations() {
 
   const { data: allMessages } = await db
     .from("messages")
-    .select("conversation_id, content, created_at, sender_id")
+    .select("conversation_id, content, created_at, sender_id, attachment_name")
     .in("conversation_id", ids)
     .order("created_at", { ascending: false });
 
@@ -994,7 +994,6 @@ async function displayMessage(message) {
     minute: "2-digit"
   });
 
-  bubble.appendChild(content);
   bubble.appendChild(time);
 
   box.appendChild(bubble);
